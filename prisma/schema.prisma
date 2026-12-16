@@ -1,0 +1,75 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         String    @default("CONSULTANT")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  requests     Request[] @relation("CreatedRequests")
+  aiRuns       AiRun[]   @relation("CreatedAiRuns")
+}
+
+model Request {
+  id                  String         @id @default(cuid())
+  companyName         String
+  service             String
+  region              String
+  extraContext        String?
+  mainTypography      String?
+  secondaryTypography String?
+  primaryColor        String?
+  secondaryColor      String?
+  logoPath            String?
+  extraDocPath        String?
+  status              String         @default("NOUVEAU")
+  createdById         String?
+  createdBy           User?          @relation("CreatedRequests", fields: [createdById], references: [id])
+  aiLastResult        String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  aiRuns              AiRun[]
+  workflowSteps       WorkflowStep[]
+}
+
+model AiRun {
+  id          String   @id @default(cuid())
+  requestId   String
+  request     Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  agentType   String
+  status      String   @default("PENDING")
+  input       String?
+  output      String?
+  error       String?
+  createdById String?
+  createdBy   User?    @relation("CreatedAiRuns", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+}
+
+model WorkflowStep {
+  id          String   @id @default(cuid())
+  requestId   String
+  request     Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stepKey     String
+  stepOrder   Int
+  title       String
+  status      String   @default("PENDING") // PENDING | GENERATED | VALIDATED
+  content     String?
+  imageUrl    String?
+  imagesJson  String?
+  humanNotes  String?
+  validatedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([requestId, stepKey])
+}
