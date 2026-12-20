@@ -6,7 +6,14 @@ function secret() { return new TextEncoder().encode(process.env.AUTH_SECRET || '
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const isPublic = pathname.startsWith('/login') || pathname.startsWith('/api/auth') || pathname.startsWith('/_next') || pathname.startsWith('/favicon') || pathname.startsWith('/uploads');
+  const isPublic =
+    pathname === '/demande' ||
+    pathname.startsWith('/demande/') ||
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/favicon') ||
+    pathname.startsWith('/uploads');
   if (isPublic) return NextResponse.next();
   const token = req.cookies.get(COOKIE)?.value;
   if (!token) {

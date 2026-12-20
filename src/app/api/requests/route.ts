@@ -15,7 +15,6 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
-  if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
   const body = await req.json().catch(() => null);
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) {
@@ -25,6 +24,7 @@ export async function POST(req: NextRequest) {
   const created = await prisma.request.create({
     data: {
       companyName: data.companyName,
+      contactPhone: data.contactPhone,
       service: data.service,
       region: data.region,
       extraContext: data.extraContext || null,
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
       secondaryColor: data.secondaryColor || null,
       logoPath: data.logoPath || null,
       extraDocPath: data.extraDocPath || null,
-      createdById: session.id,
+      createdById: session?.id ?? null,
     },
   });
   return NextResponse.json({ request: created }, { status: 201 });

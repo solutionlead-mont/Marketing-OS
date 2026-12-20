@@ -7,6 +7,7 @@ type User = { id: string; name: string; email: string; role: 'SUPER_ADMIN' | 'CO
 type RequestItem = {
   id: string;
   companyName: string;
+  contactPhone?: string | null;
   service: string;
   region: string;
   status: 'NOUVEAU' | 'EN_COURS' | 'TRAITE';
@@ -408,6 +409,7 @@ export default function DashboardPage() {
             <div className="p-6 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <Info label="Service" value={openRequest.service} />
+                <Info label="Téléphone" value={openRequest.contactPhone || '—'} />
                 <Info label="Région" value={openRequest.region} />
                 <Info label="Typographie principale" value={openRequest.mainTypography || '—'} />
                 <Info label="Typographie secondaire" value={openRequest.secondaryTypography || '—'} />

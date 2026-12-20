@@ -14,6 +14,7 @@ export const createUserSchema = z.object({
 
 export const requestSchema = z.object({
   companyName: z.string().min(2, 'Nom de compagnie requis'),
+  contactPhone: z.string().min(8, 'Téléphone requis'),
   service: z.string().min(2, 'Service requis'),
   region: z.string().min(2, 'Région requise'),
   extraContext: z.string().optional().nullable(),
