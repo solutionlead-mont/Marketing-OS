@@ -1,0 +1,218 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSession } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { buildStepPrompt, generateStepArtifacts, GeneratedImage } from '@/lib/ai';
+import { toAiContext } from '@/lib/request-context';
+import { WORKFLOW_STEPS } from '@/lib/workflow';
+import { cascadeInvalidation, createStepVersion } from '@/lib/versions';
+import { StructuredElement, StructuredStepKey, createDefaultCaptureSpaces, generateStructuredStep, isStructuredStep, listElements, renderElementsMarkdown } from '@/lib/elements';
+
+type Ctx = { params: Promise<{ id: string; stepKey: string }> };
+
+export async function PATCH(req: NextRequest, { params }: Ctx) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
+
+  const { id, stepKey } = await params;
+  const body = await req.json().catch(() => null);
+  const content = typeof body?.content === 'string' ? body.content : undefined;
+  const humanNotes = typeof body?.humanNotes === 'string' ? body.humanNotes : undefined;
+  const imagesJson = typeof body?.imagesJson === 'string' ? body.imagesJson : undefined;
+  const elementsJson = typeof body?.elementsJson === 'string' ? body.elementsJson : undefined;
+  const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl : undefined;
+  const validate = body?.validate === true;
+  const versionSource = body?.source === 'auto' ? 'auto' : 'manual';
+
+  const step = await prisma.workflowStep.findUnique({
+    where: { requestId_stepKey: { requestId: id, stepKey } },
+  });
+  if (!step) return NextResponse.json({ error: 'Étape introuvable' }, { status: 404 });
+
+  const data: any = {};
+  if (content !== undefined) data.content = content;
+  if (humanNotes !== undefined) data.humanNotes = humanNotes;
+  if (imagesJson !== undefined) data.imagesJson = imagesJson;
+  if (elementsJson !== undefined) data.elementsJson = elementsJson;
+  if (imageUrl !== undefined) data.imageUrl = imageUrl;
+
+  if (validate) {
+    data.status = 'VALIDATED';
+    data.validatedAt = new Date();
+  } else if (content !== undefined && step.status === 'PENDING') {
+    data.status = 'GENERATED';
+  }
+
+  const updated = await prisma.workflowStep.update({ where: { id: step.id }, data });
+
+  if (validate && stepKey === 'production') {
+    await prisma.request.update({ where: { id }, data: { status: 'TRAITE' } });
+  }
+
+  // Chaque sauvegarde qui modifie le contenu crée une version de l'étape.
+  const contentChanged =
+    (content !== undefined && content !== step.content) ||
+    (humanNotes !== undefined && humanNotes !== step.humanNotes) ||
+    (imagesJson !== undefined && imagesJson !== step.imagesJson) ||
+    (elementsJson !== undefined && elementsJson !== step.elementsJson);
+
+  let invalidated: { stepKey: string; title: string; stepOrder: number }[] = [];
+  if (contentChanged) {
+    await createStepVersion(id, stepKey, updated, validate ? 'manual' : versionSource, session.id);
+
+    // Une étape validée est modifiée → les étapes suivantes validées repassent
+    // au statut « À valider » (GENERATED). L'humain peut ignorer l'avertissement.
+    if (!validate && step.status === 'VALIDATED') {
+      invalidated = await cascadeInvalidation(id, step.stepOrder);
+    }
+  }
+
+  return NextResponse.json({ step: updated, invalidated });
+}
+
+export async function POST(_req: NextRequest, { params }: Ctx) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
+
+  const { id, stepKey } = await params;
+  const def = WORKFLOW_STEPS.find((s) => s.key === stepKey);
+  if (!def) return NextResponse.json({ error: 'Étape inconnue' }, { status: 404 });
+
+  const request = await prisma.request.findUnique({
+    where: { id },
+    include: { services: { orderBy: { order: 'asc' } } },
+  });
+  if (!request) return NextResponse.json({ error: 'Introuvable' }, { status: 404 });
+
+  const allSteps = await prisma.workflowStep.findMany({
+    where: { requestId: id },
+    orderBy: { stepOrder: 'asc' },
+  });
+
+  const blocked = allSteps.find((s) => s.stepOrder < def.order && s.status !== 'VALIDATED');
+  if (blocked) {
+    return NextResponse.json(
+      { error: `Validez d’abord l’étape ${blocked.stepOrder} : ${blocked.title}` },
+      { status: 400 },
+    );
+  }
+
+  const previous = allSteps
+    .filter((s) => s.stepOrder < def.order)
+    .map((s) => ({ title: s.title, content: s.content }));
+
+  // Les avatars définis à l'étape 1 sont injectés dans le contexte des étapes suivantes.
+  const avatarElements = await listElements(id, 'profile');
+  if (avatarElements.length) {
+    previous.push({
+      title: 'Avatars à cibler (issue de l’étude de marché)',
+      content: renderElementsMarkdown('profile', avatarElements),
+    });
+  }
+
+  const prompt = buildStepPrompt(stepKey, toAiContext(request), previous);
+  const aiRun = await prisma.aiRun.create({
+    data: {
+      requestId: id,
+      agentType: stepKey,
+      status: 'RUNNING',
+      input: prompt,
+      createdById: session.id,
+    },
+  });
+
+  try {
+    const structured = isStructuredStep(stepKey);
+    let dataElementsJson: string | undefined;
+    const artifacts: { content: string; images?: GeneratedImage[]; elements?: StructuredElement[]; apiError?: string } =
+      structured
+        ? await generateStructuredStep(stepKey as StructuredStepKey, toAiContext(request), previous)
+        : await generateStepArtifacts(stepKey, toAiContext(request), previous);
+
+    // Étapes structurées : les éléments sont la source de vérité.
+    if (structured) {
+      if (artifacts.elements?.length) {
+        // Remplacement (IDs stables conservés par index : traçabilité pub → offre/capture).
+        const existing = await prisma.workflowElement.findMany({
+          where: { requestId: id, stepKey },
+          orderBy: { order: 'asc' },
+        });
+        const elements = artifacts.elements.map((el, i) => ({ ...el, stableId: existing[i]?.stableId || el.stableId }));
+        await prisma.workflowElement.deleteMany({ where: { requestId: id, stepKey } });
+        await prisma.workflowElement.createMany({
+          data: elements.map((el, i) => ({
+            requestId: id,
+            stepKey,
+            stableId: el.stableId,
+            order: i,
+            data: JSON.stringify(el.data),
+            status: 'A_VALIDER', // édition agent → À valider par défaut
+            source: 'agent',
+          })),
+        });
+      } else if (stepKey === 'captures') {
+        // CAPTURES : une architecture par offre même si l'IA n'a rien renvoyé.
+        await createDefaultCaptureSpaces(id);
+      }
+
+      // Contenu dérivé des éléments (IDs finaux, champs visibles seulement).
+      const els = await listElements(id, stepKey as StructuredStepKey);
+      if (els.length) {
+        artifacts.content = renderElementsMarkdown(stepKey as StructuredStepKey, els);
+        // Instantané des éléments pour une restauration fidèle de la version.
+        dataElementsJson = JSON.stringify(
+          els.map((el) => ({
+            stableId: el.stableId,
+            order: el.order,
+            data: el.data,
+            status: el.status,
+            source: el.source,
+            previousData: el.previousData,
+          })),
+        );
+      }
+    }
+
+    const data: any = {
+      content: artifacts.content,
+      status: 'GENERATED',
+      humanNotes: null,
+    };
+    if (dataElementsJson) data.elementsJson = dataElementsJson;
+
+    if (stepKey === 'images' && artifacts.images?.length) {
+      data.imagesJson = JSON.stringify(artifacts.images);
+      data.imageUrl = artifacts.images[0].url;
+    }
+
+    const updated = await prisma.workflowStep.update({
+      where: { requestId_stepKey: { requestId: id, stepKey } },
+      data,
+    });
+
+    // La génération crée une version ; régénérer une étape validée invalide la suite.
+    await createStepVersion(id, stepKey, updated, 'generate', session.id);
+    const currentStep = allSteps.find((s) => s.stepKey === stepKey);
+    const invalidated =
+      currentStep?.status === 'VALIDATED'
+        ? await cascadeInvalidation(id, currentStep.stepOrder)
+        : [];
+
+    await prisma.aiRun.update({
+      where: { id: aiRun.id },
+      data: {
+        status: 'DONE',
+        output: artifacts.apiError
+          ? `${artifacts.content}\n\n> ⚠️ ${artifacts.apiError}`
+          : artifacts.content,
+      },
+    });
+
+    return NextResponse.json({ step: updated, invalidated });
+  } catch (error: any) {
+    await prisma.aiRun.update({
+      where: { id: aiRun.id },
+      data: { status: 'ERROR', error: error?.message || 'Erreur IA' },
+    });
+    return NextResponse.json({ error: error?.message || 'Erreur IA' }, { status: 500 });
+  }
+}

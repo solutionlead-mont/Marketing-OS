@@ -1,0 +1,527 @@
+﻿import { promises as fs } from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { prisma } from '@/lib/prisma';
+import { WORKFLOW_STEPS } from './workflow';
+
+export type PreviousStep = { title: string; content: string | null };
+
+export type GeneratedImage = {
+  name: string;
+  objective: string;
+  components: string[];
+  prompt: string;
+  url: string;
+  provider: 'higgsfield' | 'demo';
+};
+
+export type StepArtifacts = {
+  content: string;
+  images?: GeneratedImage[];
+};
+
+export async function ensureWorkflowSteps(requestId: string) {
+  const existing = await prisma.workflowStep.findMany({ where: { requestId } });
+  const byKey = new Map(existing.map((s) => [s.stepKey, s]));
+
+  // Supprime les étapes qui n'existent plus dans le parcours (restructuration).
+  const orphans = existing.filter((s) => !WORKFLOW_STEPS.some((w) => w.key === s.stepKey));
+  if (orphans.length) {
+    const orphanIds = orphans.map((s) => s.id);
+    await prisma.stepVersion.deleteMany({ where: { requestId, stepKey: { in: orphans.map((s) => s.stepKey) } } });
+    await prisma.workflowElement.deleteMany({ where: { requestId, stepKey: { in: orphans.map((s) => s.stepKey) } } });
+    await prisma.workflowStep.deleteMany({ where: { id: { in: orphanIds } } });
+  }
+
+  // Ajoute les étapes manquantes (ex. nouvelle étape ajoutée au parcours).
+  const missing = WORKFLOW_STEPS.filter((s) => !byKey.has(s.key));
+  if (missing.length) {
+    await prisma.workflowStep.createMany({
+      data: missing.map((s) => ({
+        requestId,
+        stepKey: s.key,
+        stepOrder: s.order,
+        title: s.title,
+        status: 'PENDING',
+        content: '',
+      })),
+    });
+  }
+
+  // Resynchronise les titres/ordres si le libellé d'une étape a changé.
+  for (const s of existing) {
+    const def = WORKFLOW_STEPS.find((w) => w.key === s.stepKey);
+    if (!def) continue;
+    if (def.title !== s.title || def.order !== s.stepOrder) {
+      await prisma.workflowStep.update({
+        where: { id: s.id },
+        data: { title: def.title, stepOrder: def.order },
+      });
+    }
+  }
+}
+
+export function buildStepPrompt(
+  stepKey: string,
+  request: {
+    companyName: string;
+    service: string;
+    region: string;
+    extraContext?: string | null;
+    mainTypography?: string | null;
+    secondaryTypography?: string | null;
+    primaryColor?: string | null;
+    secondaryColor?: string | null;
+    logoPath?: string | null;
+  },
+  previous: PreviousStep[],
+) {
+  const previousText =
+    previous
+      .filter((p) => p.content && p.content.trim())
+      .map((p) => `### ${p.title}\n${p.content}`)
+      .join('\n\n') || 'Aucune étape validée pour le moment.';
+
+  const base = `Contexte client:
+- Compagnie: ${request.companyName}
+- Service: ${request.service}
+- Région: ${request.region}
+- Contexte: ${request.extraContext || 'N/A'}
+- Typographie principale: ${request.mainTypography || 'N/A'}
+- Typographie secondaire: ${request.secondaryTypography || 'N/A'}
+- Couleur principale: ${request.primaryColor || 'N/A'}
+- Couleur secondaire: ${request.secondaryColor || 'N/A'}
+- Logo: ${request.logoPath || 'Non fourni'}
+
+Résultats des étapes précédentes (déjà validées par un humain):
+${previousText}
+`;
+
+  const byStep: Record<string, string> = {
+    profile: `${base}\nTu es l’agent responsable de l’étude de marché. Produis un profil marketing structuré en Markdown: audience cible, douleurs, désirs, objections, concurrence locale, opportunités et angles de communication. Intègre explicitement Reddit et Facebook Ads (Meta Ads Library) comme références d’étude de marché, avec un focus sur le marché canadien (communautés Reddit pertinentes, types d’annonces Facebook Ads observables, messages/offres/angles qui reviennent). Sois concret et actionnable.`,
+    // Les étapes structurées (offres, captures, redactions) ne précisent PAS de
+    // format ici : generateStructuredStep ajoute la consigne JSON + la spécification
+    // des champs. Ces prompts ne décrivent que la mission sémantique.
+    offres: `${base}\nTu es l’agent responsable des offres. Définis le positionnement et la promesse centrale, puis les offres à vendre classées par priorité — pour chaque offre: nom, promesse, angle, mécanique (ce qui est inclus, prix ou modèle de tarification), preuve à fournir, garde-fous juridiques et CTA. Termine par un résumé des promesses fortes (émotionnelles et rationnelles).`,
+    captures: `${base}\nTu es l’agent "Architecte des captures". À partir des offres définies à l’étape précédente, définis UNE architecture de capture PAR offre, puis rédige chaque architecture complète: questions et texte du formulaire d’opt-in (Hook, Body, CTA), et si c’est un tunnel de vente: page d’opt-in, page de réservation et script de la VSL.`,
+    redactions: `${base}\nTu es l’agent responsable de la rédaction des publicités. À partir des offres et des architectures de capture, rédige des publicités prêtes à diffuser, traçables (offre et capture ciblées): au moins 2 versions Facebook/Instagram et 1 version Google, avec titre, texte principal et CTA.`,
+    images: `${base}\nTu es l’agent responsable de la génération des images. Propose exactement 3 concepts d’images publicitaires. Réponds UNIQUEMENT avec un JSON valide de la forme:
+{"concepts":[{"name":"...","objective":"...","components_in_image":["..."],"image_prompt":"..."}]}
+Pour chaque concept, le image_prompt doit décrire une image publicitaire complète qui contient VISUELLEMENT les composants suivants: nom de la compagnie, service/offre, couleur principale, couleur secondaire, typographies, CTA, et le logo si fourni. Les composants doivent apparaître DANS l’image, pas seulement dans le texte de réponse.`,
+    production: `${base}\nTu es l’agent responsable de l’assemblage final. Assemble les versions finales prêtes à exporter des publicités en Markdown: pour chaque publicité (en liant offre, architecture de capture et texte rédigé), fournis le paquet complet — texte final, visuel associé, plateforme, cible, checklist de validation humaine et plan de diffusion. Termine par la checklist globale de production.`,
+  };
+
+  return byStep[stepKey] || `${base}\nProduis le livrable de cette étape en Markdown structuré.`;
+}
+
+function stripCodeFences(text: string) {
+  return text
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim();
+}
+
+function escapeXml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function truncate(value: string, max: number) {
+  const clean = String(value || '').replace(/\s+/g, ' ').trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+export async function callClaude(prompt: string, maxTokens = 3000) {
+  const key = process.env.CLAUDE_API_KEY;
+  if (!key) throw new Error('CLAUDE_API_KEY manquante');
+
+  const model = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: maxTokens,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  });
+
+  if (!res.ok) {
+    const detail = (await res.text()).slice(0, 400);
+    throw new Error(`Claude API ${res.status}: ${detail}`);
+  }
+
+  const json = await res.json();
+  const text = (json?.content || [])
+    .filter((part: any) => part?.type === 'text')
+    .map((part: any) => String(part.text || ''))
+    .join('\n')
+    .trim();
+
+  if (!text) {
+    // Ce modèle raisonne (thinking) avant de répondre : si le raisonnement a épuisé
+    // tout le budget de tokens, on relance avec le double jusqu'à 32 000.
+    if (json?.stop_reason === 'max_tokens' && maxTokens < 32000) {
+      return callClaude(prompt, Math.min(maxTokens * 2, 32000));
+    }
+    const debug = JSON.stringify({
+      stop_reason: json?.stop_reason,
+      nb_parts: json?.content?.length,
+      part_types: (json?.content || []).map((p: any) => p?.type),
+      error: json?.error,
+      usage: json?.usage,
+    }).slice(0, 500);
+    throw new Error(`Claude n’a renvoyé aucun texte — ${debug}`);
+  }
+  return text;
+}
+
+function demoStepContent(
+  stepKey: string,
+  request: { companyName: string; service: string; region: string; extraContext?: string | null },
+  previous: PreviousStep[],
+) {
+  const previousSection = previous
+    .filter((p) => p.content)
+    .map((p) => `### ${p.title}\n${p.content}`)
+    .join('\n\n');
+
+  const head = `# ${WORKFLOW_STEPS.find((s) => s.key === stepKey)?.title || stepKey}\n\nClient: **${request.companyName}** — ${request.service} — ${request.region}\n`;
+
+  const bodies: Record<string, string> = {
+    profile: `## Audience cible\n- Décideurs et clients potentiels de ${request.region} intéressés par ${request.service}.\n\n## Douleurs\n- Manque de visibilité, difficulté à choisir un prestataire fiable.\n- Offre peu claire, peur de perdre du temps ou du budget.\n\n## Désirs\n- Une solution claire, rapide et avec des preuves concrètes.\n\n## Objections\n- Prix, délai, fiabilité, garantie de résultat.\n\n## Références d’étude de marché (Canada)\n- **Reddit (marché canadien)** : explorer des communautés pertinentes (ex. r/Canada, r/PersonalFinanceCanada, r/smallbusiness, sous-reddits locaux selon ${request.region}) pour repérer les questions récurrentes, frustrations, mots utilisés par les clients et critères de choix.\n- **Facebook Ads / Meta Ads Library (marché canadien)** : analyser les annonces actives ciblant le Canada dans la catégorie ${request.service} pour identifier les hooks, promesses, offres, CTA, formats et angles créatifs les plus utilisés.\n\n## Concurrence locale\n- À cartographier sur ${request.region} (Google Maps, réseaux sociaux, annuaires, annonces Facebook Ads).\n\n## Opportunités & angles de communication\n- Confiance, proximité, résultat mesurable, accompagnement personnalisé.\n- S’appuyer sur les insights Reddit (langage client) et les patterns Facebook Ads (offres/CTA performants) pour différencier le message.`,
+    offres: `## Positionnement\n${request.companyName}, ${request.service} accessible et fiable à ${request.region}.\n\n## Promesse centrale\n« Obtenez ${request.service} sans perdre de temps, avec un accompagnement clair et des résultats mesurables. »\n\n## Offres\n1. **Offre principale** — ${request.service} sur devis, première consultation claire.\n2. **Offre urgence** — prise en charge prioritaire sous 24h.\n3. **Offre accompagnement** — suivi complet de A à Z.\n\n## Promesses fortes\n- Réactivité, clarté, résultat mesurable.\n\n## Garde-fous\n- Aucun résultat garanti sans preuve.\n- Mentions légales à valider.`,
+    captures: `## Architectures de capture (démo)\n- **CAP-01 — Tunnel de vente** pour l’offre O-01 : page d’opt-in (headline, body, CTA, formulaire) + booking page (headline, body, CTA) + script VSL.\n- **CAP-02 — Facebook Lead Form** pour l’offre O-02 : questions du formulaire, Hook, Body, CTA de l’opt-in.`,
+    redactions: `## Facebook / Instagram — Version A\n**Offre:** O-01 — **Capture:** CAP-01\n**Titre:** ${request.service} à ${request.region} — faites le bon choix\n**Texte:** ${request.companyName} vous accompagne avec une méthode claire, des preuves concrètes et un suivi personnalisé. Demandez votre devis gratuit.\n**CTA:** En savoir plus\n\n## Google\n**Offre:** O-01 — **Capture:** CAP-01\n**Titre:** ${request.companyName} — ${request.service} à ${request.region}\n**Description:** Devis gratuit, accompagnement personnalisé, preuves et suivi. Appelez maintenant.`,
+    images: `Mode démo : 3 concepts d’images avec composants intégrés ont été générés automatiquement. Modifiez le JSON si nécessaire puis relancez la génération après validation des étapes précédentes.`,
+    production: `## Versions finales prêtes à exporter\n- **Facebook/Instagram (O-01 → CAP-01)** : texte final + visuel 1080x1080 + CTA.\n- **Google (O-01 → CAP-01)** : titre + description + visuel 1200x628.\n\n## Plan de diffusion\n1. Facebook/Instagram sur 14 jours.\n2. Google Search local.\n\n## Checklist de production\n- [ ] Texte relu et validé\n- [ ] Visuels conformes au brand kit\n- [ ] Liens de capture testés\n- [ ] Mentions légales vérifiées`,
+  };
+
+  return `${head}\n${bodies[stepKey] || 'Livrable généré en mode démo.'}\n\n${previousSection ? `\n---\n\n## Étapes précédentes\n${previousSection}\n` : ''}\n\n> Mode démo: connectez les clés API dans .env pour obtenir une génération réelle.`;
+}
+
+function fallbackConcepts(request: { companyName: string; service: string; region: string }) {
+  return [
+    {
+      name: 'Confiance & proximité',
+      objective: 'Rassurer et générer une prise de contact',
+      components_in_image: [
+        request.companyName,
+        request.service,
+        request.region,
+        'Appelez maintenant',
+      ],
+      image_prompt: `Affiche publicitaire professionnelle pour ${request.companyName}, ${request.service} à ${request.region}. Intégrer visuellement le nom, le service, la ville, une CTA et les couleurs de la marque.`,
+    },
+    {
+      name: 'Réactivité',
+      objective: 'Mettre en avant la rapidité de réponse',
+      components_in_image: [request.companyName, 'Réponse sous 24h', 'Devis gratuit'],
+      image_prompt: `Visuel publicitaire moderne indiquant « Réponse sous 24h » et « Devis gratuit » pour ${request.companyName}. Le texte doit apparaître dans l’image.`,
+    },
+    {
+      name: 'Offre locale',
+      objective: 'Inciter à demander un devis',
+      components_in_image: [request.companyName, request.service, 'Demandez votre devis'],
+      image_prompt: `Affiche locale pour ${request.companyName} avec le service ${request.service}, et le CTA « Demandez votre devis » visible dans l’image.`,
+    },
+  ];
+}
+
+type Concept = { name: string; objective: string; components_in_image: string[]; image_prompt: string };
+
+function parseConcepts(text: string, request: { companyName: string; service: string; region: string }): Concept[] {
+  const cleaned = stripCodeFences(text);
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(cleaned.slice(start, end + 1));
+      const list = Array.isArray(parsed?.concepts) ? parsed.concepts : Array.isArray(parsed) ? parsed : [];
+      if (list.length) {
+        return list.slice(0, 3).map((item: any, index: number) => ({
+          name: String(item?.name || `Concept ${index + 1}`),
+          objective: String(item?.objective || 'Objectif marketing'),
+          components_in_image: Array.isArray(item?.components_in_image)
+            ? item.components_in_image.map(String)
+            : [request.companyName, request.service, 'CTA'],
+          image_prompt: String(item?.image_prompt || item?.prompt || `${request.service} pour ${request.companyName}`),
+        }));
+      }
+    } catch {
+      // fall back below
+    }
+  }
+
+  return fallbackConcepts(request);
+}
+
+async function localUploadToDataUrl(url?: string | null) {
+  if (!url || !url.startsWith('/uploads/')) return null;
+  const relative = url.replace(/^\/+/, '');
+  const filePath = path.join(process.cwd(), 'public', relative);
+  const resolved = path.resolve(filePath);
+  const root = path.resolve(path.join(process.cwd(), 'public', 'uploads'));
+  if (!resolved.startsWith(root)) return null;
+
+  try {
+    const bytes = await fs.readFile(resolved);
+    const ext = path.extname(resolved).toLowerCase();
+    const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
+    return `data:${mime};base64,${bytes.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+function imageParts(concept: Concept, request: {
+  companyName: string;
+  service: string;
+  region: string;
+  primaryColor?: string | null;
+  secondaryColor?: string | null;
+  mainTypography?: string | null;
+  secondaryTypography?: string | null;
+}) {
+  const primary = request.primaryColor || '#4F46E5';
+  const secondary = request.secondaryColor || '#0F172A';
+  return [
+    request.companyName,
+    request.service,
+    request.region,
+    `Couleur principale ${primary}`,
+    `Couleur secondaire ${secondary}`,
+    `Typographie principale ${request.mainTypography || 'sans-serif'}`,
+    `Typographie secondaire ${request.secondaryTypography || 'sans-serif'}`,
+    ...concept.components_in_image,
+    'Le texte et le logo doivent être lisibles DANS l’image finale.',
+  ]
+    .filter(Boolean)
+    .map((item) => truncate(item, 90));
+}
+
+function buildImagePrompt(
+  concept: Concept,
+  request: {
+    companyName: string;
+    service: string;
+    region: string;
+    primaryColor?: string | null;
+    secondaryColor?: string | null;
+    mainTypography?: string | null;
+    secondaryTypography?: string | null;
+  },
+) {
+  const components = imageParts(concept, request).join(' | ');
+  return `${concept.image_prompt}\n\nIMPORTANT: l’image generated doit contenir et afficher visuellement ces composants: ${components}. Utilise une mise en page publicitaire propre, avec des zones de texte lisibles. N’ajoute pas de texte unrelated.`;
+}
+
+async function callHiggsfieldImage(prompt: string) {
+  // Credentials Higgsfield : format « API_KEY_ID:API_KEY_SECRET ».
+  const cred = process.env.HIGGSFIELD_API_KEY || process.env.HEX_API_KEY;
+  if (!cred) throw new Error('Clé Higgsfield manquante (HIGGSFIELD_API_KEY)');
+
+  const auth = `Key ${cred}`;
+  const model = process.env.HIGGSFIELD_IMAGE_MODEL || 'ideogram/v4.0';
+
+  const res = await fetch(`https://api.higgsfield.ai/${model}`, {
+    method: 'POST',
+    headers: {
+      Authorization: auth,
+      'content-type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+    },
+    body: JSON.stringify({
+      prompt: prompt.slice(0, 2048),
+      aspect_ratio: '16:9',
+      rendering_speed: 'DEFAULT',
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+
+  const bodyText = await res.text();
+  if (!res.ok) throw new Error(`Higgsfield API ${res.status}: ${bodyText.slice(0, 300)}`);
+
+  let handle: any;
+  try {
+    handle = JSON.parse(bodyText);
+  } catch {
+    throw new Error('Higgsfield : réponse illisible');
+  }
+  if (!handle.status_url) throw new Error('Higgsfield : status_url manquant');
+
+  // Polling : 2s puis jusqu'à 10s, timeout 90s (génération asynchrone).
+  let state: any = null;
+  let delay = 2000;
+  const start = Date.now();
+  while (Date.now() - start < 90000) {
+    await new Promise((r) => setTimeout(r, delay));
+    delay = Math.min(10000, delay + 1500);
+    try {
+      const st = await fetch(handle.status_url, {
+        headers: { Authorization: auth },
+        signal: AbortSignal.timeout(20000),
+      });
+      state = await st.json();
+    } catch {
+      continue; // erreur réseau transitoire : on retente
+    }
+    if (['completed', 'failed', 'nsfw', 'canceled'].includes(state?.status)) break;
+  }
+
+  if (!state) throw new Error('Higgsfield : délai de vérification dépassé (90s)');
+  if (state.status !== 'completed') {
+    const detail = state.error ? ` — ${String(state.error).slice(0, 200)}` : '';
+    throw new Error(`Higgsfield : génération « ${state.status} »${detail}`);
+  }
+
+  const imageUrl = state.images?.[0]?.url;
+  if (!imageUrl) throw new Error('Higgsfield : aucune image retournée');
+
+  const img = await fetch(imageUrl, { signal: AbortSignal.timeout(60000) });
+  if (!img.ok) throw new Error(`Higgsfield : téléchargement image ${img.status}`);
+  const mime = (img.headers.get('content-type') || 'image/png').split(';')[0];
+  const buf = Buffer.from(await img.arrayBuffer());
+  return { base64: buf.toString('base64'), mime };
+}
+
+async function saveGeneratedFile(content: string | Buffer, ext: string) {
+  const dir = path.join(process.cwd(), 'public', 'uploads', 'generated');
+  await fs.mkdir(dir, { recursive: true });
+  const name = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+  await fs.writeFile(path.join(dir, name), content as any, ext === 'svg' ? 'utf8' : undefined);
+  return `/uploads/generated/${name}`;
+}
+
+function buildCompositeSvg(
+  base64: { data: string; mime: string } | null,
+  concept: Concept,
+  request: {
+    companyName: string;
+    service: string;
+    region: string;
+    primaryColor?: string | null;
+    secondaryColor?: string | null;
+    mainTypography?: string | null;
+    secondaryTypography?: string | null;
+  },
+  logoDataUrl: string | null,
+) {
+  const primary = request.primaryColor || '#4F46E5';
+  const secondary = request.secondaryColor || '#0F172A';
+  const comps = imageParts(concept, request);
+  const lines = [
+    truncate(`${request.companyName} — ${request.service}`, 60),
+    truncate(concept.name, 60),
+    truncate(`Offre: ${request.service} à ${request.region}`, 70),
+    truncate(`CTA: ${concept.components_in_image.find((c) => /demande|contact|appel|devis|réserv/i.test(c)) || 'Demandez votre devis'}`, 70),
+    truncate(`Couleurs: ${primary} / ${secondary}`, 70),
+    truncate(`Typo: ${request.mainTypography || 'sans-serif'} / ${request.secondaryTypography || 'sans-serif'}`, 70),
+    truncate(`Composants: ${comps.slice(7).join(' • ')}`, 110),
+  ];
+
+  const textNodes = lines
+    .map(
+      (line, index) =>
+        `<text x="60" y="${470 + index * 27}" font-size="${index === 0 ? 30 : 20}" font-weight="${index === 0 ? 700 : 500}" fill="#ffffff">${escapeXml(line)}</text>`,
+    )
+    .join('');
+
+  const background = base64
+    ? `<image href="data:${escapeXml(base64.mime)};base64,${escapeXml(base64.data)}" x="0" y="0" width="1200" height="675" preserveAspectRatio="xMidYMid slice"/>`
+    : `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${escapeXml(primary)}"/><stop offset="1" stop-color="${escapeXml(secondary)}"/></linearGradient></defs><rect width="1200" height="675" fill="url(#g)"/>`;
+
+  const logo = logoDataUrl
+    ? `<image href="${escapeXml(logoDataUrl)}" x="1030" y="30" width="140" height="90" preserveAspectRatio="xMidYMid meet"/>`
+    : '';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">${background}<rect x="30" y="420" width="1140" height="220" rx="24" fill="${escapeXml(secondary)}" opacity="0.92"/>${logo}<rect x="45" y="435" width="10" height="190" rx="5" fill="${escapeXml(primary)}"/>${textNodes}</svg>`;
+}
+
+export async function generateStepArtifacts(
+  stepKey: string,
+  request: {
+    companyName: string;
+    service: string;
+    region: string;
+    extraContext?: string | null;
+    mainTypography?: string | null;
+    secondaryTypography?: string | null;
+    primaryColor?: string | null;
+    secondaryColor?: string | null;
+    logoPath?: string | null;
+  },
+  previous: PreviousStep[],
+): Promise<StepArtifacts> {
+  const prompt = buildStepPrompt(stepKey, request, previous);
+  let rawText: string;
+  let apiError: string | undefined;
+
+  if (process.env.CLAUDE_API_KEY) {
+    try {
+      // 8000 tokens de sortie : les documents longs (production, profil) tronquaient à 3000.
+      rawText = await callClaude(prompt, 8000);
+    } catch (error: any) {
+      apiError = error?.message || 'Erreur Claude inconnue';
+      rawText = demoStepContent(stepKey, request, previous);
+    }
+  } else {
+    rawText = demoStepContent(stepKey, request, previous);
+  }
+
+  if (stepKey !== 'images') {
+    return {
+      content: apiError ? `${rawText}\n\n> ⚠️ Génération réelle indisponible (${truncate(apiError, 180)}). Contenu de secours affiché.` : rawText,
+    };
+  }
+
+  const concepts = parseConcepts(rawText, request);
+  const logoDataUrl = await localUploadToDataUrl(request.logoPath);
+  const images: GeneratedImage[] = [];
+
+  for (const concept of concepts) {
+    const finalPrompt = buildImagePrompt(concept, request);
+    let base64: { data: string; mime: string } | null = null;
+    let provider: 'higgsfield' | 'demo' = 'demo';
+    let imageError: string | undefined;
+
+    if (process.env.HIGGSFIELD_API_KEY || process.env.HEX_API_KEY) {
+      try {
+        const generated = await callHiggsfieldImage(finalPrompt);
+        base64 = { data: generated.base64, mime: generated.mime };
+        provider = 'higgsfield';
+      } catch (error: any) {
+        imageError = error?.message || 'Erreur Higgsfield inconnue';
+      }
+    }
+
+    const svg = buildCompositeSvg(base64, concept, request, logoDataUrl);
+    const url = await saveGeneratedFile(svg, 'svg');
+    images.push({
+      name: concept.name,
+      objective: concept.objective,
+      components: imageParts(concept, request),
+      prompt: finalPrompt,
+      url,
+      provider,
+    });
+    if (imageError) {
+      images[images.length - 1].objective = `${concept.objective} — secours (${truncate(imageError, 120)})`;
+    }
+  }
+
+  const content = apiError
+    ? `${rawText}\n\n> ⚠️ Concepts de secours (${truncate(apiError, 180)}).`
+    : rawText;
+
+  return { content, images };
+}

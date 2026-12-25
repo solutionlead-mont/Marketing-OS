@@ -1,0 +1,177 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         String    @default("CONSULTANT")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  requests     Request[] @relation("CreatedRequests")
+  aiRuns       AiRun[]   @relation("CreatedAiRuns")
+}
+
+model Request {
+  id                  String         @id @default(cuid())
+  companyName         String
+  languages           String         // FR | EN | FR_EN
+  websiteUrl          String?
+  facebookUrl         String?
+  instagramUrl        String?
+  socialProofText     String?
+  extraContext        String?
+  mainTypography      String?
+  secondaryTypography String?
+  primaryColor        String?
+  secondaryColor      String?
+  logoPath            String?
+  extraDocPath        String?
+  status              String         @default("NOUVEAU")
+  createdById         String?
+  createdBy           User?          @relation("CreatedRequests", fields: [createdById], references: [id])
+  aiLastResult        String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  aiRuns              AiRun[]
+  workflowSteps       WorkflowStep[]
+  stepVersions        StepVersion[]
+  workflowElements    WorkflowElement[]
+  companyImages       CompanyImage[]
+  socialProofImages   SocialProofImage[]
+  services            Service[]
+  avatars             Avatar[]
+}
+
+// Avatar à cibler en publicité — sort de l'étude de marché (étape 1).
+model Avatar {
+  id            String   @id @default(cuid())
+  requestId     String
+  request       Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  order         Int
+  name          String   // Nom de l'avatar, ex : « Le propriétaire pressé »
+  demographics  String?  // Âge, situation familiale, revenu, localisation
+  problem       String   // Problème spécifique que le service peut régler
+  situation     String   // Profil situationnel (contexte de vie / de travail)
+  psychology    String   // Profil psychologique (croyances, peurs, motivations)
+  targetService String?  // Service(s) de la demande visé(s) par cet avatar
+  verbatims     String?  // JSON [{ text, source, url }] — mots pour mots des forums
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([requestId])
+}
+
+model CompanyImage {
+  id        String   @id @default(cuid())
+  requestId String
+  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  path      String
+  label     String   // AVANT | APRES | AVANT_APRES | PENDANT | EQUIPE | AUTRE
+  createdAt DateTime @default(now())
+}
+
+model SocialProofImage {
+  id        String   @id @default(cuid())
+  requestId String
+  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  path      String
+  createdAt DateTime @default(now())
+}
+
+model Service {
+  id             String   @id @default(cuid())
+  requestId      String
+  request        Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  order          Int
+  description    String
+  serviceType    String   // RESIDENTIEL | EN_LIGNE_PARTICULIERS | EN_LIGNE_ENTREPRISES
+  salesStructure String?  // VENTE_SUR_PLACE | VENTE_A_DISTANCE | HYBRIDE
+  coverageArea   String?
+  languages      String   // FR | EN | FR_EN
+  activity       String   // SAISONNIERE | ANNUELLE
+  activeMonths   String?  // CSV des mois actifs (1-12), ex: "6,7,8"
+  extraContext   String?
+  extraDocPath   String?
+  createdAt      DateTime @default(now())
+}
+
+model AiRun {
+  id          String   @id @default(cuid())
+  requestId   String
+  request     Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  agentType   String
+  status      String   @default("PENDING")
+  input       String?
+  output      String?
+  error       String?
+  createdById String?
+  createdBy   User?    @relation("CreatedAiRuns", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+}
+
+model WorkflowStep {
+  id           String   @id @default(cuid())
+  requestId    String
+  request      Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stepKey      String
+  stepOrder    Int
+  title        String
+  status       String   @default("PENDING") // PENDING | GENERATED | VALIDATED
+  content      String?
+  imageUrl     String?
+  imagesJson   String?
+  elementsJson String?  // Éléments structurés [{ stableId, status, data, previousData, source }]
+  humanNotes   String?
+  validatedAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([requestId, stepKey])
+}
+
+// Version d'une étape — créée à chaque sauvegarde (auto, manuelle, génération, restauration).
+model StepVersion {
+  id           String   @id @default(cuid())
+  requestId    String
+  request      Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stepKey      String
+  version      Int
+  content      String?
+  imagesJson   String?
+  elementsJson String?  // Instantané des éléments structurés à cette version
+  humanNotes   String?
+  source       String   @default("manual") // auto | manual | generate | restore | agent
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  @@unique([requestId, stepKey, version])
+  @@index([requestId, stepKey])
+}
+
+// Élément structuré d'une étape (offres, captures, rédactions).
+// stableId : O-01, CAP-01, AD-01 — traçabilité publicité → offre/capture.
+model WorkflowElement {
+  id           String    @id @default(cuid())
+  requestId    String
+  request      Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stepKey      String
+  stableId     String    // O-01 | CAP-01 | AD-01
+  order        Int
+  data         String    // JSON de l'élément
+  previousData String?   // JSON de l'entrée précédente (bouton « Entrée précédente »)
+  status       String    @default("A_VALIDER") // A_VALIDER (édit agent) | VALIDATED (édit humain)
+  source       String    @default("agent") // agent | human | regenerate
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([requestId, stepKey, stableId])
+  @@index([requestId, stepKey])
+}
