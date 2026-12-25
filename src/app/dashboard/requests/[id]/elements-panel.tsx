@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 type ElementField = {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'list' | 'select';
+  type: 'text' | 'textarea' | 'list' | 'select' | 'file';
   placeholder?: string;
   options?: string[];
   visibleWhen?: { key: string; is: string };
@@ -63,7 +63,7 @@ function draftToData(fields: ElementField[], draft: Record<string, string>): Rec
 
 function elementTitle(el: StructuredElement): string {
   const t =
-    el.data.nom || el.data.titre || el.data.headlineOptin || el.data.statement || el.data.label || el.data.title ||
+    el.data.nom || el.data.titre || el.data.probleme || el.data.headlineOptin || el.data.statement || el.data.label || el.data.title ||
     (el.data.offreCible ? `Capture ${el.data.offreCible}` : '');
   return typeof t === 'string' && t.trim() ? t.trim() : el.stableId;
 }
@@ -78,11 +78,20 @@ export default function ElementsPanel({
   stepKey,
   locked,
   onChanged,
+  title,
+  subtitle,
+  onElementsLoaded,
 }: {
   requestId: string;
   stepKey: string;
   locked: boolean;
   onChanged: (invalidated: InvalidatedStep[]) => void;
+  /** Titre du panneau (défaut : « Éléments structurés »). */
+  title?: string;
+  /** Sous-titre expliquant la traçabilité (défaut : IDs O/CAP/AD). */
+  subtitle?: string;
+  /** Nombre d'éléments après chaque chargement — permet à la page d'afficher la porte d'entrée. */
+  onElementsLoaded?: (count: number) => void;
 }) {
   const [elements, setElements] = useState<StructuredElement[]>([]);
   const [fields, setFields] = useState<ElementField[]>([]);
@@ -103,10 +112,12 @@ export default function ElementsPanel({
       setLoading(false);
       return;
     }
-    setElements(data.elements || []);
+    const list = data.elements || [];
+    setElements(list);
     setFields(data.fields || []);
+    onElementsLoaded?.(list.length);
     setLoading(false);
-  }, [requestId, stepKey]);
+  }, [requestId, stepKey, onElementsLoaded]);
 
   useEffect(() => {
     setLoading(true);
@@ -184,13 +195,35 @@ export default function ElementsPanel({
     setBusy(null);
   }
 
+  /** Téléversement d'un document PDF (« Contexte supplémentaire ») vers /api/upload. */
+  async function uploadFile(file: File | undefined, onChange: (k: string, v: string) => void, key: string) {
+    if (!file) return;
+    setError('');
+    const form = new FormData();
+    form.append('file', file);
+    form.append('folder', 'avatars');
+    const res = await fetch('/api/upload', { method: 'POST', body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.error || 'Téléversement du document impossible');
+      return;
+    }
+    onChange(key, String(data.path || ''));
+  }
+
   const renderFields = (values: Record<string, unknown>, readOnly = true) => (
     <dl className="mt-3 space-y-1.5">
       {fields.filter((f) => isFieldVisible(f, values)).map((f) => (
         <div key={f.key} className="grid grid-cols-[140px_1fr] gap-2 text-sm">
           <dt className="text-slate-500 font-medium">{f.label}</dt>
           <dd className={`text-slate-800 ${f.type === 'textarea' ? 'whitespace-pre-wrap' : ''}`}>
-            {displayValue(f, values[f.key])}
+            {f.type === 'file' && typeof values[f.key] === 'string' && values[f.key] ? (
+              <a href={String(values[f.key])} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
+                Voir le document PDF
+              </a>
+            ) : (
+              displayValue(f, values[f.key])
+            )}
           </dd>
         </div>
       ))}
@@ -220,6 +253,22 @@ export default function ElementsPanel({
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>
+          ) : f.type === 'file' ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                className="text-xs text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-200 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-50"
+                onChange={(e) => void uploadFile(e.target.files?.[0], onChange, f.key)}
+              />
+              {values[f.key] ? (
+                <a href={values[f.key]} target="_blank" rel="noreferrer" className="text-xs text-indigo-600 hover:underline">
+                  Voir le PDF joint
+                </a>
+              ) : (
+                <span className="text-xs text-slate-400">Aucun document</span>
+              )}
+            </div>
           ) : (
             <input
               className="input-modern"
@@ -237,9 +286,13 @@ export default function ElementsPanel({
     <div className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-slate-900">Éléments structurés</h3>
+          <h3 className="text-base font-semibold text-slate-900">{title || 'Éléments structurés'}</h3>
           <p className="text-sm text-slate-500">
-            Chaque élément a un ID stable ({stepKey === 'offres' ? 'O-01, O-02…' : stepKey === 'captures' ? 'CAP-01, CAP-02…' : 'AD-01, AD-02…'}) pour la traçabilité. Régénérer un élément ne touche pas aux autres.
+            {subtitle || (
+              <>
+                Chaque élément a un ID stable ({stepKey === 'offres' ? 'O-01, O-02…' : stepKey === 'captures' ? 'CAP-01, CAP-02…' : stepKey === 'profile' ? 'AV-01, AV-02…' : 'AD-01, AD-02…'}) pour la traçabilité. Régénérer un élément ne touche pas aux autres.
+              </>
+            )}
           </p>
         </div>
         {!adding && (

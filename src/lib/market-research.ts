@@ -405,6 +405,41 @@ function clip(text: string, max: number) {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
+/** Champs des fiches avatars, générés depuis la config (une seule source de vérité). */
+const AVATAR_FIELDS = ELEMENT_CONFIGS.profile.fields.filter((f) => f.type !== 'file');
+
+/** Libellé court d'une fiche pour le résumé : le problème, à défaut de la description. */
+function avatarLabel(a: ElementData): string {
+  const problem = typeof a.probleme === 'string' ? a.probleme : '';
+  const description = typeof a.description === 'string' ? a.description : '';
+  return clip(problem || description || 'Avatar', 80);
+}
+
+/** Liste des champs avec leur libellé — injectée dans le prompt. */
+function avatarFieldList(): string {
+  return AVATAR_FIELDS.map((f) => {
+    const hint = f.type === 'select' && f.options ? ` (${f.options.join(' | ')})` : f.type === 'list' ? ' (liste)' : '';
+    return `- ${f.key} : ${f.label}${hint}`;
+  }).join('\n');
+}
+
+/** Gabarit JSON des fiches, généré depuis la config pour rester toujours synchrone. */
+function avatarJsonTemplate(): string {
+  const entries = AVATAR_FIELDS.map((f) => {
+    if (f.type === 'select') return `        "${f.key}": "${f.options?.[0] ?? ''}"`;
+    if (f.type === 'list') return `        "${f.key}": ["…"]`;
+    return `        "${f.key}": "…"`;
+  });
+  return `{
+  "summary": "<Markdown : étude de marché — marché cible, verbatims clés et ce qu’ils révèlent, problèmes récurrents, opportunités, puis un court paragraphe par avatar>",
+  "avatars": [
+    {
+${entries.join(',\n')}
+    }
+  ]
+}`;
+}
+
 function buildPrompt(request: MarketRequestRow, voice: VoiceCollection) {
   const servicesText =
     request.services.length > 0
@@ -457,82 +492,87 @@ ${verbatimsText}
 Mène une étude de marché pour le Canada et les États-Unis, puis définis TOUS les avatars à cibler en publicité pour ces services.
 
 Contraintes :
-- Chaque avatar doit avoir un PROBLÈME SPÉCIFIQUE que le service peut régler.
-- Chaque avatar doit avoir son propre profil SITUATIONNEL (contexte de vie ou de travail, contraintes, déclencheur) et son propre profil PSYCHOLOGIQUE (croyances, peurs, motivations, objections).
-- Reprends le langage réel des prospects (verbatim) dans les profils : ce qu’ils disent mot pour mot.
+- Chaque fiche décrit UN SEUL PROBLÈME précis que le service peut régler : deux fiches ne doivent jamais partager un problème.
+- Si l’entreprise cible le français ET l’anglais : produis DEUX fiches PAR problème — même problème, l’une avec langue "Français", l’autre avec langue "Anglais" (formulations et verbatims dans la langue de la fiche).
+- Reprends le langage réel des prospects (verbatim) mot pour mot dans les champs concernés : problemeFormule, situationFormulee, sentiment, prejuges.
 - Cible le marché nord-américain (Canada et États-Unis) : âges, revenus, localisation et habitudes cohérents.
-- Propose entre 4 et 6 avatars, distincts les uns des autres (pas de recouvrement).
+- serviceCible : aligne chaque fiche sur le bon service ("S-01", "S-02"… selon la liste des services ci-dessus) ; laisse ce champ vide si tu hésites (le serveur appliquera le défaut).
+- Propose entre 4 et 6 problèmes distincts (pas de recouvrement).
 - Le summary doit être CONCIS : maximum 250 mots, pas de longue introduction.
-- Si le format te semble trop long, réduis le nombre d'avatars ou la longueur des profils plutôt que de couper ta réponse : le JSON doit être complet et se terminer par }.
+- Si le format te semble trop long, réduis le nombre de fiches ou la longueur des champs plutôt que de couper ta réponse : le JSON doit être complet et se terminer par }.
+
+Champs de chaque fiche (clés exactes) :
+${avatarFieldList()}
 
 Réponds UNIQUEMENT avec un JSON valide, sans texte autour :
-{
-  "summary": "<Markdown : étude de marché — marché cible, verbatims clés et ce qu’ils révèlent, problèmes récurrents, opportunités, puis un paragraphe par avatar>",
-  "avatars": [
-    {
-      "name": "Nom court de l’avatar",
-      "demographics": "Âge, situation, revenu, localisation",
-      "problem": "Problème spécifique que le service peut régler",
-      "situation": "Profil situationnel",
-      "psychology": "Profil psychologique",
-      "targetService": "Service de la demande visé",
-      "verbatims": [
-        { "text": "Citation mot pour mot", "source": "r/subreddit — titre", "url": "https://www.reddit.com/..." }
-      ]
-    }
-  ]
-}`;
+${avatarJsonTemplate()}`;
 }
 
 function stripCodeFences(text: string) {
   return text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
 }
 
-/** Avatar de secours utilisé si l'IA est indisponible ou renvoie un JSON illisible. */
-function fallbackAvatars(request: MarketRequestRow): AvatarDraft[] {
+/** Fiches de secours utilisées si l'IA est indisponible ou renvoie un JSON illisible. */
+function fallbackAvatars(request: MarketRequestRow): ElementData[] {
   const first = request.services[0]?.description || request.companyName;
   const area = request.services[0]?.coverageArea || 'votre région';
   return [
     {
-      name: 'Le pressé',
-      demographics: '30-50 ans, actif, revenu moyen, urbain',
-      problem: `Besoin rapide de ${clip(first, 60)} sans perdre de temps.`,
-      situation: `Manque de temps, veut une prise en charge immédiate à ${area}.`,
-      psychology: 'Veut de la réactivité et de la clarté ; craint les délais et les mauvaises surprises.',
-      targetService: clip(first, 120),
-      verbatims: [],
+      description: '30-50 ans, actif, revenu moyen, urbain. Manque de temps, veut l’immédiat.',
+      probleme: `Besoin rapide de ${clip(first, 60)} sans perdre de temps.`,
+      problemeFormule: '« Il me faut ça vite, je n’ai pas une heure à perdre. »',
+      situationDesiree: 'Être pris en charge aujourd’hui, sans démarches inutiles.',
+      histoire: `Manque de temps, veut une prise en charge immédiate à ${area}.`,
+      sentiment: 'Stressé par l’urgence, veut que ce soit réglé maintenant.',
+      prejuges: '« Ils promettent toujours vite et livrent lentement. »',
+      croyance: 'Un professionnel disponible immédiatement réglera le problème.',
+      realite: 'Un créneau confirmé, un devis clair et un suivi ponctuel.',
+      conscience: 'Conscient du problème, inconscient de la solution',
+      clientele: 'Services aux particuliers',
     },
     {
-      name: 'Le prudent',
-      demographics: '40-60 ans, propriétaire, familiale, prudent avec son budget',
-      problem: 'Peur de choisir le mauvais fournisseur et de regretter sa dépense.',
-      situation: 'Compare plusieurs options avant de décider, demande des références.',
-      psychology: 'Méfiant, cherche des preuves, des garanties et des avis vérifiables.',
-      targetService: clip(first, 120),
-      verbatims: [],
+      description: '40-60 ans, propriétaire, familiale, prudent avec son budget.',
+      probleme: 'Peur de choisir le mauvais fournisseur et de regretter sa dépense.',
+      problemeFormule: '« Je veux être sûr de ne pas me faire avoir. »',
+      situationDesiree: 'Travailler avec quelqu’un de fiable, référencé, qui assume son travail.',
+      histoire: 'Compare plusieurs options avant de décider, demande des références.',
+      sentiment: 'Méfiant mais motivé : il veut la tranquillité d’esprit.',
+      prejuges: '« Les avis en ligne sont achetés, je n’y crois plus. »',
+      croyance: 'Des preuves et une garantie éviteront la mauvaise surprise.',
+      realite: 'Des témoignages vérifiables, une garantie écrite, un devis détaillé.',
+      conscience: 'Conscient de la solution (s’informe)',
+      clientele: 'Services aux particuliers',
     },
     {
-      name: 'Le comparateur',
-      demographics: '25-40 ans, sensible au prix, recherche en ligne',
-      problem: 'Difficile de comparer les offres et de comprendre les vrais coûts.',
-      situation: 'Passe du temps sur les forums et les avis avant de contacter.',
-      psychology: 'Volonté d’éviter les frais cachés ; valorise la transparence.',
-      targetService: clip(first, 120),
-      verbatims: [],
+      description: '25-40 ans, sensible au prix, recherche en ligne avant d’acheter.',
+      probleme: 'Difficile de comparer les offres et de comprendre les vrais coûts.',
+      problemeFormule: '« Personne ne m’explique ce que je paie réellement. »',
+      situationDesiree: 'Comparer clairement et choisir le meilleur rapport qualité-prix.',
+      histoire: 'Passe du temps sur les forums et les avis avant de contacter.',
+      sentiment: 'Frustré par le manque de transparence des devis.',
+      prejuges: '« Le moins cher finit toujours par coûter plus cher. »',
+      croyance: 'Un comparatif honnête lui fera gagner du temps et de l’argent.',
+      realite: 'Des prix affichés, des options explicites, aucun frais caché.',
+      conscience: 'Conscient du problème, inconscient de la solution',
+      clientele: 'Services aux entreprises',
     },
     {
-      name: 'Le pressé par l’urgence',
-      demographics: 'Tous âges, imprévisible, déclencheur soudain',
-      problem: `Problème qui ne peut pas attendre : ${clip(first, 60)}.`,
-      situation: 'Recherche une solution disponible immédiatement, souvent le jour même.',
-      psychology: 'Stressé, décide vite, récompense la disponibilité et la proximité.',
-      targetService: clip(first, 120),
-      verbatims: [],
+      description: 'Tous âges, imprévisible, déclencheur soudain. Décide vite.',
+      probleme: `Problème qui ne peut pas attendre : ${clip(first, 60)}.`,
+      problemeFormule: '« C’est urgent, il faut que quelqu’un vienne aujourd’hui. »',
+      situationDesiree: 'Une solution disponible immédiatement, souvent le jour même.',
+      histoire: 'Recherche une solution disponible immédiatement après le déclencheur.',
+      sentiment: 'Stressé, décide vite, récompense la disponibilité et la proximité.',
+      prejuges: '« Personne ne se déplace assez vite en cas d’urgence. »',
+      croyance: 'Le premier disponible réglera le problème au plus vite.',
+      realite: 'Un créneau réellement confirmé et une équipe joignable.',
+      conscience: 'Conscient de l’offre (prêt à acheter)',
+      clientele: 'Services aux particuliers',
     },
   ];
 }
 
-function parseAvatars(text: string, request: MarketRequestRow): { summary: string; avatars: AvatarDraft[] } | null {
+function parseAvatars(text: string): { summary: string; avatars: ElementData[] } | null {
   const cleaned = stripCodeFences(text);
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
@@ -543,22 +583,26 @@ function parseAvatars(text: string, request: MarketRequestRow): { summary: strin
     const list = Array.isArray(parsed?.avatars) ? parsed.avatars : [];
     if (!list.length) return null;
 
-    const avatars: AvatarDraft[] = list.slice(0, 8).map((item: any, index: number) => ({
-      name: clip(String(item?.name || `Avatar ${index + 1}`), 80),
-      demographics: clip(String(item?.demographics || 'Non précisé'), 400),
-      problem: clip(String(item?.problem || ''), 700) || 'Problème à préciser.',
-      situation: clip(String(item?.situation || ''), 900),
-      psychology: clip(String(item?.psychology || ''), 900),
-      targetService: clip(String(item?.targetService || request.services[0]?.description || ''), 300),
-      verbatims: (Array.isArray(item?.verbatims) ? item.verbatims : [])
-        .slice(0, 4)
-        .map((v: any) => ({
-          text: clip(String(v?.text || ''), 500),
-          source: clip(String(v?.source || 'Reddit'), 160),
-          url: typeof v?.url === 'string' && v.url.startsWith('http') ? v.url : undefined,
-        }))
-        .filter((v: AvatarVerbatim) => v.text),
-    }));
+    const avatars: ElementData[] = [];
+    for (const item of list.slice(0, 12)) {
+      if (!item || typeof item !== 'object') continue;
+      const data: ElementData = {};
+      for (const f of AVATAR_FIELDS) {
+        const value = item[f.key];
+        if (value === undefined || value === null) continue;
+        if (f.type === 'list') {
+          const values = (Array.isArray(value) ? value : String(value).split(/[,;]+/))
+            .map((v) => clip(String(v), 300))
+            .filter(Boolean);
+          if (values.length) data[f.key] = values;
+        } else {
+          const textValue = clip(String(value), 4000);
+          if (textValue) data[f.key] = textValue;
+        }
+      }
+      // Le problème est le cœur de la fiche : sans lui, la fiche est inutilisable.
+      if (typeof data.probleme === 'string' && data.probleme.trim()) avatars.push(data);
+    }
 
     if (!avatars.length) return null;
     return { summary: String(parsed?.summary || '').trim(), avatars };
@@ -568,7 +612,6 @@ function parseAvatars(text: string, request: MarketRequestRow): { summary: strin
 }
 
 /** Rendu Markdown des avatars — injecté dans le contexte des étapes suivantes. */
-export { };
 
 /**
  * Exécute l'étude de marché : collecte sur les forums (Reddit en priorité),
@@ -578,14 +621,14 @@ export async function runMarketResearch(request: MarketRequestRow): Promise<Mark
   const voice = await collectProspectVoice(request);
   const prompt = buildPrompt(request, voice);
 
-  let parsed: { summary: string; avatars: AvatarDraft[] } | null = null;
+  let parsed: { summary: string; avatars: ElementData[] } | null = null;
   let warning: string | undefined;
   let debug: string | undefined;
 
   if (process.env.CLAUDE_API_KEY) {
     try {
-      const raw = await callClaude(prompt, 8000);
-      parsed = parseAvatars(raw, request);
+      const raw = await callClaude(prompt, 16000);
+      parsed = parseAvatars(raw);
       if (!parsed) {
         warning = 'Réponse IA non exploitable (JSON illisible ou tronqué) : avatars de secours générés. Relancez l’étude de marché.';
         debug = raw.slice(0, 4000);
@@ -601,17 +644,17 @@ export async function runMarketResearch(request: MarketRequestRow): Promise<Mark
   let summary = parsed?.summary || '';
 
   // Les verbatims réellement collectés sur les forums doivent apparaître dans
-  // l'interface, même quand l'IA est indisponible ou n'en a pas cité.
-  const hasQuotes = avatars.some((a) => a.verbatims.length > 0);
+  // les champs « mots pour mots », même quand l'IA n'en a pas cité.
+  const verbatimFields = ['problemeFormule', 'situationFormulee', 'sentiment', 'prejuges'] as const;
+  const hasQuotes = avatars.some((a) => verbatimFields.some((k) => typeof a[k] === 'string' && String(a[k]).trim()));
   if (!hasQuotes && voice.posts.length && avatars.length) {
     for (const [i, post] of voice.posts.slice(0, 12).entries()) {
       const target = avatars[i % avatars.length];
-      if (target.verbatims.length >= 3) continue;
-      target.verbatims.push({
-        text: post.body || post.title,
-        source: `${post.source} — ${clip(post.title, 90)}`,
-        url: post.url || undefined,
-      });
+      const key = verbatimFields[i % verbatimFields.length];
+      const quote = `« ${clip(post.body || post.title, 300)} » — ${post.source} — ${clip(post.title, 80)}`;
+      const existing = typeof target[key] === 'string' ? String(target[key]) : '';
+      if (existing.length > 600) continue;
+      target[key] = existing ? `${existing}\n${quote}` : quote;
     }
   }
 
@@ -627,16 +670,16 @@ export async function runMarketResearch(request: MarketRequestRow): Promise<Mark
       ...voice.queries.map((q) => `- Requête envoyée : « ${q} »`),
       '',
       '## Synthèse',
-      `${avatars.length} avatars ont été définis à partir des informations saisies manuellement et des verbatims collectés. Chaque avatar possède un problème spécifique ainsi qu’un profil situationnel et psychologique distinct.`,
+      `${avatars.length} fiche(s) avatar ont été définies à partir des informations saisies manuellement et des verbatims collectés. Chaque fiche décrit un problème spécifique distinct.`,
       '',
       '## Avatars identifiés',
-      ...avatars.map((a) => `- **${a.name}** — ${a.problem}`),
+      ...avatars.map((a) => `- **${avatarLabel(a)}**`),
     ].join('\n');
   }
 
   // On s'assure que le résumé contient bien la section avatars pour les étapes suivantes.
   if (!/avatar/i.test(summary)) {
-    summary += `\n\n## Avatars identifiés\n${avatars.map((a) => `- **${a.name}** — ${a.problem}`).join('\n')}`;
+    summary += `\n\n## Avatars identifiés\n${avatars.map((a) => `- **${avatarLabel(a)}**`).join('\n')}`;
   }
 
   return {

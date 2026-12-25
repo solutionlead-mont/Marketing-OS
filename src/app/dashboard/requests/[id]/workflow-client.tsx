@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { WORKFLOW_STEPS } from '@/lib/workflow';
 import { SERVICE_TYPES, companyLanguageLabel, labelOf } from '@/lib/constants';
-import { normalizeAvatars, type AvatarItem, type AvatarVerbatim } from '@/lib/avatars';
 import ElementsPanel from './elements-panel';
 
 const STRUCTURED_STEP_KEYS = ['offres', 'captures', 'redactions'];
@@ -50,17 +49,6 @@ type RequestItem = {
   logoPath?: string | null;
   extraDocPath?: string | null;
   services?: ServiceRow[];
-  avatars?: Array<{
-    id: string;
-    order: number;
-    name: string;
-    demographics?: string | null;
-    problem: string;
-    situation: string;
-    psychology: string;
-    targetService?: string | null;
-    verbatims?: string | null;
-  }>;
 };
 
 type GeneratedImage = {
@@ -175,193 +163,6 @@ function MarkdownView({ content }: { content: string }) {
   return <div className="content-prose">{blocks}</div>;
 }
 
-function AvatarField({
-  label,
-  value,
-  onChange,
-  placeholder,
-  required,
-  rows = 2,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  required?: boolean;
-  rows?: number;
-}) {
-  return (
-    <div>
-      <span className="field-label">
-        {label}
-        {required ? ' *' : ''}
-      </span>
-      <textarea
-        className="input-modern !min-h-[64px] !text-[13px] !leading-5"
-        rows={rows}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-      />
-    </div>
-  );
-}
-
-function AvatarCard({
-  avatar,
-  index,
-  total,
-  serviceOptions,
-  onChange,
-  onMove,
-  onRemove,
-  onVerbatimChange,
-  onVerbatimAdd,
-  onVerbatimRemove,
-}: {
-  avatar: AvatarItem;
-  index: number;
-  total: number;
-  serviceOptions: string[];
-  onChange: (patch: Partial<AvatarItem>) => void;
-  onMove: (dir: -1 | 1) => void;
-  onRemove: () => void;
-  onVerbatimChange: (vIndex: number, patch: Partial<AvatarVerbatim>) => void;
-  onVerbatimAdd: () => void;
-  onVerbatimRemove: (vIndex: number) => void;
-}) {
-  const iconBtn =
-    'w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-sm';
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <span className="shrink-0 w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-bold inline-flex items-center justify-center">
-          {index + 1}
-        </span>
-        <input
-          className="input-modern !py-2 font-semibold flex-1 min-w-0"
-          value={avatar.name}
-          onChange={(e) => onChange({ name: e.target.value })}
-          placeholder="Nom de l’avatar (ex : Le propriétaire pressé)"
-        />
-        <div className="shrink-0 flex items-center gap-1">
-          <button type="button" className={iconBtn} onClick={() => onMove(-1)} disabled={index === 0} title="Monter">↑</button>
-          <button type="button" className={iconBtn} onClick={() => onMove(1)} disabled={index === total - 1} title="Descendre">↓</button>
-          <button
-            type="button"
-            className={`${iconBtn} !text-red-600 !border-red-200 hover:!bg-red-50`}
-            onClick={onRemove}
-            title="Supprimer cet avatar"
-          >
-            ✕
-          </button>
-        </div>
-      </div>
-
-      <AvatarField
-        label="Profil (démographie)"
-        value={avatar.demographics}
-        onChange={(v) => onChange({ demographics: v })}
-        placeholder="Ex : 35-50 ans, propriétaire, revenu moyen, Montréal"
-      />
-      <AvatarField
-        label="Problème spécifique"
-        required
-        value={avatar.problem}
-        onChange={(v) => onChange({ problem: v })}
-        placeholder="Le problème exact que votre service peut régler pour cet avatar"
-      />
-      <AvatarField
-        label="Profil situationnel"
-        value={avatar.situation}
-        onChange={(v) => onChange({ situation: v })}
-        placeholder="Contexte de vie ou de travail, contraintes, déclencheur"
-      />
-      <AvatarField
-        label="Profil psychologique"
-        value={avatar.psychology}
-        onChange={(v) => onChange({ psychology: v })}
-        placeholder="Croyances, peurs, motivations, objections"
-      />
-
-      <div>
-        <span className="field-label">Service visé</span>
-        <input
-          className="input-modern !py-2 !text-sm"
-          list="workflow-service-options"
-          value={avatar.targetService}
-          onChange={(e) => onChange({ targetService: e.target.value })}
-          placeholder="Tous les services"
-        />
-        <datalist id="workflow-service-options">
-          {serviceOptions.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-        {serviceOptions.length === 0 && (
-          <p className="field-hint mt-1">Aucun service renseigné sur cette demande.</p>
-        )}
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="field-label !mb-0">Verbatims prospects (mots pour mots)</span>
-          <button
-            type="button"
-            onClick={onVerbatimAdd}
-            className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
-          >
-            + Ajouter un verbatim
-          </button>
-        </div>
-        {avatar.verbatims.length === 0 ? (
-          <p className="field-hint mt-1.5">
-            Aucun verbatim. Ceux collectés sur Reddit pendant l’étude de marché s’affichent ici.
-          </p>
-        ) : (
-          <div className="space-y-2 mt-2">
-            {avatar.verbatims.map((q, vIndex) => (
-              <div key={vIndex} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-                <div className="flex items-start gap-2">
-                  <textarea
-                    className="input-modern !min-h-[52px] !text-[13px] !leading-5 flex-1 min-w-0"
-                    value={q.text}
-                    onChange={(e) => onVerbatimChange(vIndex, { text: e.target.value })}
-                    placeholder="Citation mot pour mot du prospect"
-                  />
-                  <button
-                    type="button"
-                    className={`${iconBtn} !text-red-600 !border-red-200 hover:!bg-red-50`}
-                    onClick={() => onVerbatimRemove(vIndex)}
-                    title="Retirer ce verbatim"
-                  >
-                    ✕
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                  <input
-                    className="input-modern !py-1.5 !text-xs"
-                    value={q.source}
-                    onChange={(e) => onVerbatimChange(vIndex, { source: e.target.value })}
-                    placeholder="Source : r/subreddit — titre"
-                  />
-                  <input
-                    className="input-modern !py-1.5 !text-xs"
-                    value={q.url || ''}
-                    onChange={(e) => onVerbatimChange(vIndex, { url: e.target.value })}
-                    placeholder="URL (facultatif)"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 type VersionItem = {
   id: string;
   version: number;
@@ -385,13 +186,11 @@ const VERSION_SOURCE_LABELS: Record<string, string> = {
 export default function RequestWorkflowClient({ id }: { id: string }) {
   const [request, setRequest] = useState<RequestItem | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
-  const [avatars, setAvatars] = useState<AvatarItem[]>([]);
-  const [avatarsSaved, setAvatarsSaved] = useState('[]');
   const [selected, setSelected] = useState(0);
   const [draftContent, setDraftContent] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'generate' | 'save' | 'validate' | 'research' | 'avatars' | null>(null);
+  const [busy, setBusy] = useState<'generate' | 'save' | 'validate' | 'research' | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState(false);
@@ -400,8 +199,10 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [viewingVersion, setViewingVersion] = useState<VersionItem | null>(null);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  // Fiches avatars (étape « Services & avatars ») : le panneau signale son contenu.
+  const [profileCount, setProfileCount] = useState(0);
+  const [profileReloadKey, setProfileReloadKey] = useState(0);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const avatarSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoKeyRef = useRef<string>('');
   const mountedRef = useRef(true);
 
@@ -434,9 +235,14 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     const list: Step[] = stepsData.steps || [];
     setRequest(reqData.request || null);
     setSteps(list);
-    const avatarList = normalizeAvatars(reqData.request?.avatars);
-    setAvatars(avatarList);
-    setAvatarsSaved(JSON.stringify(avatarList));
+    // Compteur des fiches avatars — pilote l'affichage de la porte d'entrée (étude de marché).
+    fetch(`/api/requests/${id}/workflow/profile/elements`)
+      .then(async (r) => {
+        if (!r.ok) return;
+        const d = (await r.json().catch(() => ({}))) as { elements?: unknown[] };
+        if (mountedRef.current && Array.isArray(d.elements)) setProfileCount(d.elements.length);
+      })
+      .catch(() => {});
     const nextIndex = typeof opts?.selectIndex === 'number'
       ? Math.min(Math.max(opts.selectIndex, 0), Math.max(list.length - 1, 0))
       : Math.min(selected, Math.max(list.length - 1, 0));
@@ -461,7 +267,6 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
   const locked = selected > 0 && steps[selected - 1]?.status !== 'VALIDATED';
   const dirty = !!current && (draftContent !== (current.content || '') || draftNotes !== (current.humanNotes || ''));
   const isProfile = current?.stepKey === 'profile';
-  const avatarsDirty = JSON.stringify(avatars) !== avatarsSaved;
 
   async function selectStep(index: number) {
     const step = steps[index];
@@ -533,7 +338,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     void generate(current.stepKey);
   }, [loading, busy, current, locked, generate]);
 
-  /** Étude de marché : recherche Reddit + analyse IA, écrit les avatars dans l'interface. */
+  /** Étude de marché : recherche Reddit + analyse IA, écrit les fiches AV dans l'interface. */
   const runMarketStudy = useCallback(async () => {
     setBusy('research');
     setError('');
@@ -547,9 +352,9 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
       return;
     }
 
-    const list: AvatarItem[] = normalizeAvatars(data.avatars);
-    setAvatars(list);
-    setAvatarsSaved(JSON.stringify(list));
+    const count = typeof data.elementCount === 'number' ? data.elementCount : 0;
+    setProfileCount(count);
+    setProfileReloadKey((k) => k + 1); // rechargement forcé du panneau de fiches
 
     const [reqRes, stepsRes] = await Promise.all([
       fetch(`/api/requests/${id}`),
@@ -564,13 +369,16 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     const idx = Math.max(stepList.findIndex((s) => s.stepKey === 'profile'), 0);
     setSelected(idx);
     syncDraft(stepList[idx]);
+    if (Array.isArray(data.invalidated) && data.invalidated.length) {
+      setCascadeWarning(data.invalidated);
+    }
 
     setBusy(null);
     const parts: string[] = [];
     parts.push(
       data.contentUpdated === false
-        ? `Étude de marché terminée : ${list.length} avatar(s) ajouté(s). L’étape est déjà validée, le résumé n’a pas été modifié.`
-        : `Étude de marché terminée : ${list.length} avatar(s) ajouté(s)${
+        ? `Étude de marché terminée : ${count} fiche(s) avatar ajoutée(s). L’étape est déjà validée, le résumé n’a pas été modifié.`
+        : `Étude de marché terminée : ${count} fiche(s) avatar ajoutée(s)${
             typeof data.sourceHits === 'number' && data.sourceHits > 0
               ? `, ${data.sourceHits} verbatim(s) collecté(s) sur ${Array.isArray(data.sources) && data.sources.length ? data.sources.join(', ') : 'les forums'}`
               : ''
@@ -643,87 +451,6 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     return list;
   }
 
-  /* ---------- Avatars (étape 1) ---------- */
-
-  function updateAvatar(index: number, patch: Partial<AvatarItem>) {
-    setAvatars((v) => v.map((a, i) => (i === index ? { ...a, ...patch } : a)));
-  }
-
-  function moveAvatar(index: number, dir: -1 | 1) {
-    setAvatars((v) => {
-      const target = index + dir;
-      if (target < 0 || target >= v.length) return v;
-      const next = [...v];
-      const tmp = next[index];
-      next[index] = next[target];
-      next[target] = tmp;
-      return next;
-    });
-  }
-
-  function removeAvatar(index: number) {
-    setAvatars((v) => v.filter((_, i) => i !== index));
-  }
-
-  function addAvatar() {
-    setAvatars((v) => [
-      ...v,
-      { name: '', demographics: '', problem: '', situation: '', psychology: '', targetService: '', verbatims: [] },
-    ]);
-  }
-
-  function updateVerbatim(aIndex: number, vIndex: number, patch: Partial<AvatarVerbatim>) {
-    setAvatars((v) =>
-      v.map((a, i) =>
-        i !== aIndex
-          ? a
-          : { ...a, verbatims: a.verbatims.map((q, j) => (j === vIndex ? { ...q, ...patch } : q)) },
-      ),
-    );
-  }
-
-  function addVerbatim(aIndex: number) {
-    setAvatars((v) =>
-      v.map((a, i) => (i !== aIndex ? a : { ...a, verbatims: [...a.verbatims, { text: '', source: '' }] })),
-    );
-  }
-
-  function removeVerbatim(aIndex: number, vIndex: number) {
-    setAvatars((v) =>
-      v.map((a, i) => (i !== aIndex ? a : { ...a, verbatims: a.verbatims.filter((_, j) => j !== vIndex) })),
-    );
-  }
-
-  async function saveAvatars(auto = false) {
-    const cleaned = avatars.filter((a) => a.name.trim() && a.problem.trim());
-    if (cleaned.length !== avatars.length) {
-      // Sauvegarde automatique : on attend que les champs soient complets.
-      if (!auto) setError('Chaque avatar doit avoir un nom et un problème spécifique avant enregistrement.');
-      return;
-    }
-    setBusy('avatars');
-    if (!auto) {
-      setError('');
-      setNotice('');
-    }
-    const res = await fetch(`/api/requests/${id}/avatars`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ avatars: cleaned }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!mountedRef.current) return;
-    setBusy(null);
-    if (!res.ok) {
-      setError(data.error || 'Enregistrement impossible');
-      return;
-    }
-    const list: AvatarItem[] = normalizeAvatars(data.avatars);
-    setAvatars(list);
-    setAvatarsSaved(JSON.stringify(list));
-    if (!auto) setNotice('Avatars enregistrés.');
-  }
-
   /* ---------- Éléments structurés : après une mutation, on resynchronise ---------- */
 
   const handleElementsChanged = useCallback(
@@ -767,18 +494,6 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dirty, draftContent, draftNotes, busy, current?.stepKey]);
-
-  useEffect(() => {
-    if (!avatarsDirty || busy) return;
-    if (avatarSaveRef.current) clearTimeout(avatarSaveRef.current);
-    avatarSaveRef.current = setTimeout(() => {
-      void saveAvatars(true);
-    }, 1500);
-    return () => {
-      if (avatarSaveRef.current) clearTimeout(avatarSaveRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [avatarsDirty, avatars, busy]);
 
   /* ---------- Versions de l'étape ---------- */
 
@@ -827,6 +542,8 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
       setSelected(idx);
       syncDraft(list[idx]);
     }
+    // Une restauration peut changer le nombre de fiches avatars : on recharge le panneau.
+    if (current.stepKey === 'profile') setProfileReloadKey((k) => k + 1);
     if (Array.isArray(data.invalidated) && data.invalidated.length) {
       setCascadeWarning(data.invalidated);
     }
@@ -915,8 +632,10 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                     }`}>
                       {state === 'VALIDATED' ? '✓' : step.order}
                     </span>
-                    <span className="text-xs font-semibold text-slate-800 truncate">{step.title}</span>
-                    <span className={`ml-auto shrink-0 inline-flex text-[9px] px-1.5 py-0.5 rounded-full border ${statusClass[state]}`}>{statusLabel[state]}</span>
+                    <span className="text-xs font-semibold text-slate-800 truncate min-w-0" title={step.title}>{step.title}</span>
+                    {state === 'GENERATED' && (
+                      <span className={`ml-auto shrink-0 inline-flex text-[9px] px-1.5 py-0.5 rounded-full border ${statusClass[state]}`}>{statusLabel[state]}</span>
+                    )}
                   </button>
                 );
               })}
@@ -1008,7 +727,11 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                     <div className="h-full min-h-[260px] flex items-center justify-center text-center text-slate-500">
                       <div>
                         <div className="text-lg font-medium text-slate-700">Aucun contenu pour le moment</div>
-                        <p className="text-sm mt-1">La génération automatique va démarrer dès que l’étape est prête.</p>
+                        <p className="text-sm mt-1">
+                          {isProfile
+                            ? 'Cliquez sur « Démarrer une étude de marché » : l’agent rédige ce document et écrit les fiches avatars.'
+                            : 'La génération automatique va démarrer dès que l’étape est prête.'}
+                        </p>
                       </div>
                     </div>
                   )}
@@ -1074,9 +797,9 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                 </button>
                 <button
                   onClick={() => save(true)}
-                  disabled={busy !== null || locked || !draftContent.trim() || (isProfile && avatars.length === 0)}
+                  disabled={busy !== null || locked || !draftContent.trim() || (isProfile && profileCount === 0)}
                   className="btn-primary"
-                  title={isProfile && avatars.length === 0 ? 'Lancez l’étude de marché et validez au moins un avatar.' : undefined}
+                  title={isProfile && profileCount === 0 ? 'Lancez l’étude de marché et validez au moins une fiche avatar.' : undefined}
                 >
                   {busy === 'validate' ? 'Validation...' : 'Valider cette étape'}
                 </button>
@@ -1220,41 +943,39 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
             </div>
           </div>
 
-          {/* Étape 1 — Avatars à cibler */}
+          {/* Étape 2 — Fiches avatars (AV-xx) : disponibles après l'étude de marché */}
           {isProfile && (
             <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="max-w-3xl">
                   <h3 className="text-base font-semibold text-slate-900">
-                    Avatars à cibler en publicité
-                    {avatars.length > 0 && (
+                    Fiches avatars à cibler en publicité
+                    {profileCount > 0 && (
                       <span className="ml-2 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-full">
-                        {avatars.length} avatar{avatars.length > 1 ? 's' : ''}
+                        {profileCount} fiche{profileCount > 1 ? 's' : ''}
                       </span>
                     )}
                   </h3>
                   <p className="text-sm text-slate-500 mt-1">
-                    {avatars.length === 0
-                      ? 'L’agent définit les avatars à partir des informations saisies manuellement. Il fait d’abord une recherche sur les forums (Reddit, Canada et États-Unis) pour recueillir ce que disent les prospects, mot pour mot, puis ajoute ici chaque avatar avec son problème spécifique et son profil situationnel et psychologique.'
-                      : 'Chaque avatar possède un problème spécifique et son propre profil situationnel et psychologique. Modifiez-les librement : ils servent de base à la structure publicitaire.'}
+                    Chaque fiche décrit UN seul problème précis, le niveau de conscience de l’avatar, ses hésitations et
+                    les promesses qui le font avancer. Une fiche par avatar ; si vous ciblez le français et l’anglais,
+                    deux fiches pour le même problème. Modifiez-les librement : elles alimentent les offres et les captures.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                {profileCount > 0 && (
                   <button
-                    onClick={addAvatar}
-                    disabled={busy !== null}
+                    onClick={() => {
+                      if (window.confirm('Relancer l’étude de marché remplacera toutes les fiches avatars actuelles. Continuer ?')) {
+                        void runMarketStudy();
+                      }
+                    }}
+                    disabled={busy !== null || locked}
                     className="btn-secondary !py-2 !px-3 !text-sm"
+                    title="Recherche Reddit puis analyse IA : réécrit toutes les fiches avatars"
                   >
-                    + Ajouter un avatar
+                    {busy === 'research' ? 'Étude de marché en cours...' : '↻ Relancer l’étude de marché'}
                   </button>
-                  <button
-                    onClick={() => void saveAvatars()}
-                    disabled={busy !== null || !avatarsDirty}
-                    className="btn-primary !py-2 !px-3 !text-sm"
-                  >
-                    {busy === 'avatars' ? 'Enregistrement...' : 'Enregistrer les avatars'}
-                  </button>
-                </div>
+                )}
               </div>
 
               {busy === 'research' && (
@@ -1264,12 +985,14 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                 </div>
               )}
 
-              {avatars.length === 0 ? (
+              {profileCount === 0 ? (
                 <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-                  <div className="text-sm font-medium text-slate-700">Aucun avatar pour le moment</div>
+                  <div className="text-sm font-medium text-slate-700">
+                    Les fiches avatars ne sont pas disponibles tant que l’agent n’a pas fait son travail.
+                  </div>
                   <p className="text-sm text-slate-500 mt-1 max-w-xl mx-auto">
-                    Cliquez sur « Démarrer une étude de marché » : l’agent interroge les forums, recueille les
-                    questions et avis des prospects mot pour mot, puis écrit directement les avatars dans cette interface.
+                    Cliquez sur « Démarrer une étude de marché » : l’agent interroge les forums (Canada / États-Unis),
+                    analyse les verbatims des prospects, puis écrit directement les fiches AV-xx dans cette interface.
                   </p>
                   <button
                     onClick={() => void runMarketStudy()}
@@ -1280,29 +1003,18 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   </button>
                 </div>
               ) : (
-                <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-4">
-                  {avatars.map((avatar, index) => (
-                    <AvatarCard
-                      key={avatar.id || `draft-${index}`}
-                      avatar={avatar}
-                      index={index}
-                      total={avatars.length}
-                      serviceOptions={(request.services || []).map((s) => s.description)}
-                      onChange={(patch) => updateAvatar(index, patch)}
-                      onMove={(dir) => moveAvatar(index, dir)}
-                      onRemove={() => removeAvatar(index)}
-                      onVerbatimChange={(vIndex, patch) => updateVerbatim(index, vIndex, patch)}
-                      onVerbatimAdd={() => addVerbatim(index)}
-                      onVerbatimRemove={(vIndex) => removeVerbatim(index, vIndex)}
-                    />
-                  ))}
+                <div className="mt-4">
+                  <ElementsPanel
+                    key={profileReloadKey}
+                    requestId={id}
+                    stepKey="profile"
+                    locked={locked || busy !== null}
+                    onChanged={(inv) => void handleElementsChanged(inv)}
+                    title="Fiches avatars"
+                    subtitle="Chaque fiche a un ID stable (AV-01, AV-02…) pour la traçabilité. Régénérer une fiche ne touche pas aux autres."
+                    onElementsLoaded={setProfileCount}
+                  />
                 </div>
-              )}
-
-              {avatarsDirty && avatars.length > 0 && (
-                <p className="mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  Modifications non enregistrées sur les avatars.
-                </p>
               )}
             </div>
           )}

@@ -23,7 +23,10 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
   const request = await prisma.request.findUnique({ where: { id } });
   if (!request) return NextResponse.json({ error: 'Introuvable' }, { status: 404 });
   await ensureWorkflowSteps(id);
-  await prisma.request.update({ where: { id }, data: { status: 'EN_COURS' } });
+  // « Traiter la demande » ne doit pas faire régresser une demande déjà traitée.
+  if (request.status !== 'TRAITE') {
+    await prisma.request.update({ where: { id }, data: { status: 'EN_COURS' } });
+  }
   const steps = await prisma.workflowStep.findMany({ where: { requestId: id }, orderBy: { stepOrder: 'asc' } });
   return NextResponse.json({ ok: true, steps });
 }

@@ -3,22 +3,13 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { ensureWorkflowSteps } from '@/lib/ai';
 import { runMarketResearch } from '@/lib/market-research';
-import type { AvatarDraft } from '@/lib/avatars';
+import { applyProfileDefaults, listElements, syncStepContentFromElements, type ElementData } from '@/lib/elements';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 const PROFILE_STEP = 'profile';
-const MAX_AVATARS = 8;
 
-function str(value: unknown, max = 1000): string {
-  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
-}
-
-function multiline(value: unknown, max = 4000): string {
-  return typeof value === 'string' ? value.trim().slice(0, max) : '';
-}
-
-/** Liste des avatars de la demande. */
+/** Liste des avatars hérités (ancien format) de la demande. */
 export async function GET(_req: NextRequest, { params }: Ctx) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
@@ -33,7 +24,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 
 /**
  * Déclenche l'étude de marché (bouton « Démarrer une étude de marché ») :
- * recherche Reddit + analyse IA, puis écrit les avatars directement dans l'interface.
+ * recherche Reddit + analyse IA, puis écrit les fiches avatars (éléments AV-xx)
+ * directement dans l'interface. Les éléments sont la source de vérité.
  */
 export async function POST(_req: NextRequest, { params }: Ctx) {
   const session = await getSession();
@@ -76,23 +68,29 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
       services: request.services,
     });
 
-    // Écriture des avatars : remplace la liste précédente.
-    await prisma.avatar.deleteMany({ where: { requestId: id } });
-    if (result.avatars.length) {
-      await prisma.avatar.createMany({
-        data: result.avatars.map((a: AvatarDraft, index: number) => ({
+    // Écriture des fiches : remplace les éléments AV précédents.
+    await prisma.workflowElement.deleteMany({ where: { requestId: id, stepKey: PROFILE_STEP } });
+    const created: { stableId: string; order: number; data: ElementData }[] = [];
+    for (const [index, raw] of result.avatars.entries()) {
+      const stableId = `AV-${String(index + 1).padStart(2, '0')}`;
+      created.push({ stableId, order: index, data: await applyProfileDefaults(id, stableId, raw) });
+    }
+    if (created.length) {
+      await prisma.workflowElement.createMany({
+        data: created.map((el) => ({
           requestId: id,
-          order: index + 1,
-          name: a.name,
-          demographics: a.demographics || null,
-          problem: a.problem,
-          situation: a.situation,
-          psychology: a.psychology,
-          targetService: a.targetService || null,
-          verbatims: a.verbatims.length ? JSON.stringify(a.verbatims) : null,
+          stepKey: PROFILE_STEP,
+          stableId: el.stableId,
+          order: el.order,
+          data: JSON.stringify(el.data),
+          status: 'A_VALIDER', // édition agent → À valider par défaut
+          source: 'agent',
         })),
       });
     }
+
+    // Lignes héritées (ancien format) : les données vivent désormais dans les éléments.
+    await prisma.avatar.deleteMany({ where: { requestId: id } });
 
     const step = await prisma.workflowStep.findUnique({
       where: { requestId_stepKey: { requestId: id, stepKey: PROFILE_STEP } },
@@ -107,19 +105,25 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
       contentUpdated = true;
     }
 
+    // Instantané des éléments (elementsJson) + version de l'étape + cascade
+    // si l'étape était déjà validée (les fiches ont changé → suite à revalider).
+    const synced = await syncStepContentFromElements(id, PROFILE_STEP, 'agent', session.id);
+
     await prisma.aiRun.update({
       where: { id: aiRun.id },
       data: {
         status: 'DONE',
-        output: `${result.avatars.length} avatar(s) — ${result.sourceHits} verbatim(s) collecté(s) sur ${result.sources.join(', ') || 'aucune source'}\n\n${result.content}${result.debug ? `\n\n--- Réponse brute IA (parsing échoué) ---\n${result.debug}` : ''}`,
+        output: `${result.avatars.length} fiche(s) avatar — ${result.sourceHits} verbatim(s) collecté(s) sur ${result.sources.join(', ') || 'aucune source'}\n\n${result.content}${result.debug ? `\n\n--- Réponse brute IA (parsing échoué) ---\n${result.debug}` : ''}`,
       },
     });
 
-    const avatars = await prisma.avatar.findMany({ where: { requestId: id }, orderBy: { order: 'asc' } });
+    const elements = await listElements(id, PROFILE_STEP);
 
     return NextResponse.json({
-      avatars,
+      elements,
+      elementCount: result.avatars.length,
       contentUpdated,
+      invalidated: synced.invalidated,
       sourceHits: result.sourceHits,
       sources: result.sources,
       notes: result.notes,
@@ -133,101 +137,4 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
     });
     return NextResponse.json({ error: error?.message || 'Erreur étude de marché' }, { status: 500 });
   }
-}
-
-/**
- * Enregistre les avatars modifiés manuellement dans l'interface
- * (ajout, édition, réordonnancement, suppression).
- */
-export async function PUT(req: NextRequest, { params }: Ctx) {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
-  const { id } = await params;
-
-  const body = await req.json().catch(() => null);
-  const list = Array.isArray(body?.avatars) ? body.avatars : null;
-  if (!list) return NextResponse.json({ error: 'Données invalides' }, { status: 400 });
-  if (list.length > MAX_AVATARS) {
-    return NextResponse.json({ error: `Maximum ${MAX_AVATARS} avatars.` }, { status: 400 });
-  }
-
-  const request = await prisma.request.findUnique({ where: { id }, select: { id: true } });
-  if (!request) return NextResponse.json({ error: 'Introuvable' }, { status: 404 });
-
-  type Row = {
-    id?: string;
-    name: string;
-    demographics: string;
-    problem: string;
-    situation: string;
-    psychology: string;
-    targetService: string;
-    verbatims: string | null;
-  };
-
-  const rows: Row[] = [];
-  for (const item of list) {
-    const name = str(item?.name, 80);
-    const problem = multiline(item?.problem, 700);
-    if (!name || !problem) {
-      return NextResponse.json(
-        { error: 'Chaque avatar doit avoir un nom et un problème spécifique.' },
-        { status: 400 },
-      );
-    }
-    rows.push({
-      id: typeof item?.id === 'string' && item.id ? item.id : undefined,
-      name,
-      demographics: str(item?.demographics, 400),
-      problem,
-      situation: multiline(item?.situation, 900),
-      psychology: multiline(item?.psychology, 900),
-      targetService: str(item?.targetService, 300),
-      verbatims:
-        Array.isArray(item?.verbatims) && item.verbatims.length
-          ? JSON.stringify(
-              item.verbatims
-                .map((v: any) => ({
-                  text: str(v?.text, 500),
-                  source: str(v?.source, 160) || 'Reddit',
-                  url: typeof v?.url === 'string' && v.url.startsWith('http') ? v.url : undefined,
-                }))
-                .filter((v: { text: string }) => v.text),
-            )
-          : null,
-    });
-  }
-
-  const existing = await prisma.avatar.findMany({
-    where: { requestId: id },
-    select: { id: true },
-  });
-  const existingIds = new Set(existing.map((e) => e.id));
-  const keptIds = rows.map((r) => r.id).filter((v): v is string => !!v && existingIds.has(v));
-
-  // Supprime les avatars retirés de la liste.
-  await prisma.avatar.deleteMany({
-    where: { requestId: id, id: { notIn: keptIds } },
-  });
-
-  for (const [index, row] of rows.entries()) {
-    const data = {
-      order: index + 1,
-      name: row.name,
-      demographics: row.demographics || null,
-      problem: row.problem,
-      situation: row.situation,
-      psychology: row.psychology,
-      targetService: row.targetService || null,
-      verbatims: row.verbatims,
-    };
-    if (row.id && existingIds.has(row.id)) {
-      await prisma.avatar.update({ where: { id: row.id }, data });
-    } else {
-      await prisma.avatar.create({ data: { ...data, requestId: id } });
-    }
-  }
-
-  const avatars = await prisma.avatar.findMany({ where: { requestId: id }, orderBy: { order: 'asc' } });
-  return NextResponse.json({ avatars });
 }

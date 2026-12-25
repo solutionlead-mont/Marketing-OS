@@ -166,12 +166,14 @@ export async function callClaude(prompt: string, maxTokens = 3000) {
     .join('\n')
     .trim();
 
+  // Ce modèle raisonne (thinking) avant de répondre : si le raisonnement OU la réponse
+  // a épuisé le budget de tokens (texte vide OU tronqué), on relance avec le double
+  // jusqu'à 32 000. Un texte tronqué donnerait un JSON illisible en aval.
+  if (json?.stop_reason === 'max_tokens' && maxTokens < 32000) {
+    return callClaude(prompt, Math.min(maxTokens * 2, 32000));
+  }
+
   if (!text) {
-    // Ce modèle raisonne (thinking) avant de répondre : si le raisonnement a épuisé
-    // tout le budget de tokens, on relance avec le double jusqu'à 32 000.
-    if (json?.stop_reason === 'max_tokens' && maxTokens < 32000) {
-      return callClaude(prompt, Math.min(maxTokens * 2, 32000));
-    }
     const debug = JSON.stringify({
       stop_reason: json?.stop_reason,
       nb_parts: json?.content?.length,
