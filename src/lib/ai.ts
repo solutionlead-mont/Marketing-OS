@@ -98,7 +98,7 @@ ${previousText}
 `;
 
   const byStep: Record<string, string> = {
-    profile: `${base}\nTu es l’agent responsable de l’étude de marché. Produis un profil marketing structuré en Markdown: audience cible, douleurs, désirs, objections, concurrence locale, opportunités et angles de communication. Intègre explicitement Reddit et Facebook Ads (Meta Ads Library) comme références d’étude de marché, avec un focus sur le marché canadien (communautés Reddit pertinentes, types d’annonces Facebook Ads observables, messages/offres/angles qui reviennent). Sois concret et actionnable.`,
+    profile: `${base}\nTu es chercheur client (Customer Research) et stratège marketing pour entreprises de services. Protocole en 6 phases : (1) analyse de l'entreprise et carte des zones, (2) recherche du marché par zone + 3 à 5 concurrents, (3) recherche client avec registre de preuves [CITATION P-xx] / [TRADUCTION P-xx] / [RÉSUMÉ P-xx] / [HYPOTHÈSE] et classification C0-C4, (4) problèmes permanents vs déclencheurs avec score D+F+I+A /20 et ARRÊT OBLIGATOIRE pour sélection humaine, (5) une fiche avatar par problème retenu et par langue (34 champs), (6) vérification des citations et niveau de confiance. Aucune citation sans URL vérifiable ; jamais de nom d'auteur ni de volume de recherche inventé.`,
     // Les étapes structurées (offres, captures, redactions) ne précisent PAS de
     // format ici : generateStructuredStep ajoute la consigne JSON + la spécification
     // des champs. Ces prompts ne décrivent que la mission sémantique.
@@ -140,19 +140,33 @@ export async function callClaude(prompt: string, maxTokens = 3000) {
   if (!key) throw new Error('CLAUDE_API_KEY manquante');
 
   const model = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': key,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: maxTokens,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  });
+  // Le réseau peut couper une requête longue : jusqu'à 3 tentatives sur erreur
+  // de transport uniquement (jamais sur une erreur HTTP 4xx/5xx explicite).
+  let res: Response | undefined;
+  let lastFetchError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+        signal: AbortSignal.timeout(180000),
+      });
+      break;
+    } catch (error) {
+      lastFetchError = error;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    }
+  }
+  if (!res) throw lastFetchError instanceof Error ? lastFetchError : new Error('Claude API injoignable');
 
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 400);

@@ -45,18 +45,18 @@ export const ELEMENT_CONFIGS: Record<ElementStepKey, ElementConfig> = {
     singular: 'Avatar',
     plural: 'Avatars',
     fields: [
-      { key: 'serviceCible', label: 'Service ciblé', type: 'text', placeholder: 'S-01' },
-      { key: 'description', label: 'Description de l’avatar', type: 'textarea', placeholder: 'Qui est cet avatar, en 2 à 3 phrases' },
-      { key: 'langue', label: 'Langue de l’avatar', type: 'select', options: ['Français', 'Anglais'] },
-      { key: 'contraintes', label: 'Contraintes spécifiques au périmètre couvert', type: 'textarea', placeholder: 'Contraintes liées à la zone desservie par l’entreprise' },
-      { key: 'probleme', label: 'Problème', type: 'textarea', placeholder: 'Un seul problème précis que le service peut régler' },
-      { key: 'problemeFormule', label: 'Comment ils formulent le problème (mots pour mots)', type: 'textarea', placeholder: 'Verbatim : « je n’arrive pas à... »' },
-      { key: 'solution', label: 'Description de la solution (service)', type: 'textarea', placeholder: 'Comment le service résout concrètement ce problème' },
-      { key: 'concurrents', label: 'Services concurrents qui peuvent régler le même problème', type: 'list', placeholder: 'Concurrent 1, Concurrent 2' },
-      { key: 'clientele', label: 'Type de clientèle', type: 'select', options: ['Services aux particuliers', 'Services aux entreprises'] },
+      { key: 'serviceCible', label: '1. Service ciblé', type: 'text', placeholder: 'S-01' },
+      { key: 'description', label: '2. Description de l’avatar', type: 'textarea', placeholder: 'Segment, situation, rôle dans la décision' },
+      { key: 'langue', label: '3. Langue de l’avatar', type: 'select', options: ['Français', 'Anglais'] },
+      { key: 'contraintes', label: '4. Contraintes spécifiques au périmètre couvert', type: 'textarea', placeholder: 'Zone principale / secondaires / limites de couverture' },
+      { key: 'probleme', label: '5. Problème (un seul, permanent)', type: 'textarea', placeholder: 'Un seul problème précis que le service peut régler' },
+      { key: 'problemeFormule', label: '6. Comment ils formulent le problème (mots pour mots)', type: 'textarea', placeholder: '[CITATION P-xx] « … » ou [HYPOTHÈSE] …' },
+      { key: 'solution', label: '7. Description de la solution (service)', type: 'textarea', placeholder: 'Comment le service résout concrètement ce problème' },
+      { key: 'concurrents', label: '8. Services concurrents qui peuvent régler le même problème', type: 'list', placeholder: 'Concurrent 1, Concurrent 2' },
+      { key: 'clientele', label: '9. Type de clientèle', type: 'select', options: ['Services aux particuliers', 'Services aux entreprises'] },
       {
         key: 'conscience',
-        label: 'Niveau de conscience',
+        label: '10. Niveau de conscience',
         type: 'select',
         options: [
           'Inconscient du problème',
@@ -65,29 +65,52 @@ export const ELEMENT_CONFIGS: Record<ElementStepKey, ElementConfig> = {
           'Conscient de l’offre (prêt à acheter)',
         ],
       },
-      { key: 'passageConscience', label: 'Comment le faire passer jusqu’au niveau « Prêt à acheter »', type: 'textarea' },
-      { key: 'situationDesiree', label: 'Situation désirée (objectif)', type: 'textarea' },
-      { key: 'situationFormulee', label: 'Comment ils formulent leur situation désirée (mots pour mots)', type: 'textarea' },
-      { key: 'histoire', label: 'Ce qui s’est passé pour qu’il se retrouve dans cette situation', type: 'textarea' },
-      { key: 'sentiment', label: 'Comment il se sent par rapport à ça (mots pour mots)', type: 'textarea' },
-      { key: 'croyance', label: 'Ce qu’il pense qui va régler ça', type: 'textarea' },
-      { key: 'realite', label: 'Ce qui va réellement le régler', type: 'textarea' },
-      { key: 'prejuges', label: 'Préjugés des prospects par rapport au service (mots pour mots)', type: 'textarea' },
-      { key: 'hesitationDelai', label: 'Hésitations sur le délai', type: 'textarea' },
-      { key: 'hesitationResultat', label: 'Hésitations sur le résultat', type: 'textarea' },
-      { key: 'hesitationBudget', label: 'Hésitations sur le budget', type: 'textarea' },
-      { key: 'hesitationEfforts', label: 'Hésitations sur les efforts', type: 'textarea' },
-      { key: 'contexteSupplementaire', label: 'Contexte supplémentaire', type: 'textarea', placeholder: 'Tout ce qui aide à comprendre ce avatar (texte libre)' },
+      { key: 'passageConscience', label: '11. Comment le faire passer jusqu’au niveau « Prêt à acheter »', type: 'textarea', placeholder: 'Une étape par niveau restant + message' },
+      { key: 'situationDesiree', label: '12. Situation désirée (objectif)', type: 'textarea' },
+      { key: 'situationFormulee', label: '13. Comment ils formulent leur situation désirée (mots pour mots)', type: 'textarea', placeholder: '[CITATION P-xx] « … » ou [HYPOTHÈSE] …' },
+      { key: 'histoire', label: '14. Ce qui s’est passé pour qu’il se retrouve dans cette situation', type: 'textarea', placeholder: 'Les causes (le problème permanent, distinct du déclencheur)' },
+      { key: 'sentiment', label: '15. Comment il se sent par rapport à ça (mots pour mots)', type: 'textarea', placeholder: '[CITATION P-xx] « … » ou [HYPOTHÈSE] …' },
+      { key: 'croyance', label: '16. Qu’est-ce qu’il pense qui va régler ça', type: 'textarea' },
+      { key: 'realite', label: '17. Qu’est-ce qui va réellement le régler', type: 'textarea' },
+      { key: 'prejuges', label: '18. Préjugés des prospects par rapport au service (mots pour mots)', type: 'textarea', placeholder: '[CITATION P-xx] « … » ou [HYPOTHÈSE] …' },
+      { key: 'hesitationDelai', label: '19. Hésitations sur le délai', type: 'textarea', placeholder: 'Hésitation + réponse honnête' },
+      { key: 'hesitationResultat', label: '20. Hésitations sur le résultat', type: 'textarea', placeholder: 'Hésitation + réponse honnête' },
+      { key: 'hesitationBudget', label: '21. Hésitations sur le budget', type: 'textarea', placeholder: 'Hésitation + réponse honnête' },
+      { key: 'hesitationEfforts', label: '22. Hésitations sur les efforts', type: 'textarea', placeholder: 'Hésitation + réponse honnête' },
+      { key: 'typeProspect', label: '23. Type de prospect visé', type: 'select', options: ['En recherche', 'Compare les prestataires', 'A abandonné son projet', 'Ne cherche pas encore'] },
+      { key: 'zonesConcernees', label: '24. Zones concernées', type: 'textarea', placeholder: 'Principale, secondaires, différences utiles' },
+      { key: 'evenementDeclencheur', label: '25. Événement déclencheur', type: 'textarea', placeholder: 'Catégorie + description (distinct du problème permanent)' },
+      { key: 'solutionsEssayees', label: '26. Solutions déjà essayées et raison de l’échec', type: 'textarea' },
+      { key: 'refus', label: '27. Ce qu’il refuse désormais de faire', type: 'textarea' },
+      { key: 'convaincre', label: '28. Ce qui pourrait le convaincre de changer', type: 'textarea' },
+      { key: 'motsCles', label: '29. Mots-clés associés', type: 'list', placeholder: 'expression (intention : S’informer / Comparer / Acheter)' },
+      { key: 'score', label: '30. Score', type: 'text', placeholder: 'D_/5 + F_/5 + I_/5 + A_/5 = _/20' },
+      { key: 'preuvesUtilisees', label: '31. Preuves utilisées', type: 'textarea', placeholder: 'P-xx, P-xx…' },
+      { key: 'niveauConfiance', label: '32. Niveau de confiance', type: 'select', options: ['Élevé', 'Moyen', 'Faible'] },
+      { key: 'raisonConfiance', label: '33. Raison de ce niveau', type: 'textarea' },
+      { key: 'aVerifier', label: '34. À vérifier auprès de vrais clients', type: 'list', placeholder: '3 questions à poser' },
+      { key: 'contexteSupplementaire', label: 'Contexte supplémentaire', type: 'textarea', placeholder: 'Hypothèses, éléments [HORS ZONE] / [À COMPLÉTER], notes' },
       { key: 'contextePdf', label: 'Contexte supplémentaire — document PDF', type: 'file' },
     ],
     aiSpec:
-      'Chaque avatar a: description, langue ("Français" ou "Anglais"), contraintes, probleme (UN seul problème précis), ' +
-      'problemeFormule (mots pour mots), solution, concurrents (liste), clientele ("Services aux particuliers" ou "Services aux entreprises"), ' +
-      'conscience (exactement "Inconscient du problème", "Conscient du problème, inconscient de la solution", "Conscient de la solution (s’informe)" ou "Conscient de l’offre (prêt à acheter)"), ' +
-      'passageConscience, situationDesiree, situationFormulee, histoire, sentiment, croyance, realite, prejuges, ' +
-      'hesitationDelai, hesitationResultat, hesitationBudget, hesitationEfforts, contexteSupplementaire. ' +
-      'Ne produis PAS de champ "contextePdf" (document téléversé par l’humain). ' +
-      'UN problème précis par avatar ; si l’entreprise cible le français et l’anglais, produit DEUX avatars par problème (même problème, l’un en Français, l’autre en Anglais).',
+      'RÔLE : chercheur client (Customer Research) et stratège marketing pour entreprises de services. ' +
+      '1 fiche = 1 segment = 1 seul problème permanent = 1 langue. ' +
+      'Preuves : étiquette chaque extrait [CITATION P-xx] (texte exact, langue d’origine, URL enregistrée), [TRADUCTION P-xx], [RÉSUMÉ P-xx] ou [HYPOTHÈSE]. ' +
+      'Un résumé d’avis n’est pas une citation ; une phrase générée n’est jamais une citation ; pas d’URL/document vérifiable = pas de [CITATION]. ' +
+      'Champs « mots pour mots » (problemeFormule, situationFormulee, sentiment, prejuges) : citations d’abord ; à défaut [HYPOTHÈSE] clairement séparées. ' +
+      'Sépare toujours problème permanent (5) et événement déclencheur (25). Hésitations = hésitation + réponse honnête. ' +
+      'Score (30) : DOULEUR/5 + FRÉQUENCE OBSERVÉE/5 + INTENTION D’ACHAT/5 + ADÉQUATION/5 = /20, justifié par P-xx (sans preuve : 1 pour D/F/I). Adéquation 1-2 = problème écarté. ' +
+      'Canal suggéré : Intention 4-5 → Google Ads/SEO local ; Douleur 4-5 avec Intention 1-3 → Facebook Ads. ' +
+      'Confiance (32-33) : Élevé (>=5 sources, >=2 types, dont une dans la zone et une C2/C3/C4) ; Moyen (>=2 sources) ; Faible (0-1 source ou surtout [HYPOTHÈSE]). ' +
+      'Langue : si l’entreprise cible FR et EN, DEUX fiches PAR problème (même problème, une en Français, une en Anglais — recherche d’expressions refaite, pas une traduction). ' +
+      'Champs autorisés : ' +
+      'serviceCible, description, langue ("Français"|"Anglais"), contraintes, probleme, problemeFormule, solution, concurrents (liste), ' +
+      'clientele ("Services aux particuliers"|"Services aux entreprises"), conscience (valeur exacte parmi les 4 niveaux), passageConscience, ' +
+      'situationDesiree, situationFormulee, histoire, sentiment, croyance, realite, prejuges, ' +
+      'hesitationDelai, hesitationResultat, hesitationBudget, hesitationEfforts, ' +
+      'typeProspect ("En recherche"|"Compare les prestataires"|"A abandonné son projet"|"Ne cherche pas encore"), zonesConcernees, evenementDeclencheur, ' +
+      'solutionsEssayees, refus, convaincre, motsCles (liste), score, preuvesUtilisees, niveauConfiance ("Élevé"|"Moyen"|"Faible"), raisonConfiance, aVerifier (liste), contexteSupplementaire. ' +
+      'Ne produis PAS "contextePdf". Info introuvable = [À COMPLÉTER]. Aucune invention de fait, de prix ou d’URL.',
   },
   offres: {
     prefix: 'O',
@@ -581,11 +604,11 @@ ${siblings
 RÉPONSE OBLIGATOIRE — UNIQUEMENT un objet JSON valide:
 {"data":{...}}
 Champs autorisés : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key).join(', ')}.
-Écris en français, concret et spécifique au client.`;
+${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette fiche dans LA LANGUE de l'élément (« ${String(parseData(element.data).langue || 'Français')} »), en respectant les étiquettes de preuve [CITATION P-xx] / [TRADUCTION P-xx] / [RÉSUMÉ P-xx] / [HYPOTHÈSE] et en ne changeant ni le problème permanent, ni l'événement déclencheur, ni la langue.` : stepKey === 'offres' ? `Spec de l'offre : ${cfg.aiSpec}\nÉcris dans la langue de l'avatar ciblé, sans inventer de promesse.` : 'Écris en français, concret et spécifique au client.'}`;
 
   let data: ElementData;
   try {
-    const raw = await callClaude(prompt, 4000);
+    const raw = await callClaude(prompt, stepKey === 'profile' ? 10000 : 4000);
     const json = extractJson<{ data?: unknown } | RawElement>(raw);
     const source = (json && typeof json === 'object' && 'data' in (json as any) && (json as any).data && typeof (json as any).data === 'object'
       ? (json as any).data

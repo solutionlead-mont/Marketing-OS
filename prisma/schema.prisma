@@ -48,6 +48,25 @@ model Request {
   socialProofImages   SocialProofImage[]
   services            Service[]
   avatars             Avatar[]
+  researchState       ResearchState?
+}
+
+// Phases 1-4 de l'étude client : rapport, problèmes scorés et registre de preuves.
+// ARRÊT OBLIGATOIRE : les avatars ne sont construits qu'après sélection humaine.
+model ResearchState {
+  id           String   @id @default(cuid())
+  requestId    String   @unique
+  request      Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  report       String
+  problemsJson String
+  evidenceJson String
+  keywordsJson String
+  sourcesJson  String
+  notesJson    String
+  queriesJson  String
+  sourceHits   Int      @default(0)
+  warning      String?
+  updatedAt    DateTime @updatedAt
 }
 
 // Avatar à cibler en publicité — sort de l'étude de marché (étape 1).

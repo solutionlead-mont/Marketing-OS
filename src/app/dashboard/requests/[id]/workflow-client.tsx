@@ -60,6 +60,47 @@ type GeneratedImage = {
   provider: 'openai' | 'higgsfield' | 'demo';
 };
 
+type ResearchProblem = {
+  numero: string;
+  probleme: string;
+  declencheur: string;
+  segment: string;
+  service: string;
+  zones: string;
+  douleur: number;
+  frequence: number;
+  intention: number;
+  adequation: number;
+  total: number;
+  preuves: string[];
+  canal: string;
+  recommandation: string;
+  langue?: string;
+};
+
+type ResearchStateUI = {
+  report: string;
+  problems: ResearchProblem[];
+  evidence: Array<{
+    id: string;
+    citation: string;
+    langue: string;
+    url: string;
+    typeSource: string;
+    datePublication: string;
+    dateConsultation: string;
+    zone: string;
+    typePersonne: string;
+    theme: string;
+  }>;
+  keywords: string[];
+  sources: string[];
+  notes: string[];
+  queries: string[];
+  sourceHits: number;
+  warning?: string | null;
+};
+
 const statusLabel: Record<StepStatus, string> = {
   PENDING: 'En attente',
   GENERATED: 'À vérifier',
@@ -202,6 +243,9 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
   // Fiches avatars (étape « Services & avatars ») : le panneau signale son contenu.
   const [profileCount, setProfileCount] = useState(0);
   const [profileReloadKey, setProfileReloadKey] = useState(0);
+  // Phases 1-4 : rapport, problèmes scorés et preuves — sélection humaine obligatoire.
+  const [research, setResearch] = useState<ResearchStateUI | null>(null);
+  const [selectedProblems, setSelectedProblems] = useState<string[]>([]);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoKeyRef = useRef<string>('');
   const mountedRef = useRef(true);
@@ -220,12 +264,14 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     if (!id) return;
     setLoading((prev) => prev && steps.length === 0 ? true : prev);
     setError('');
-    const [reqRes, stepsRes] = await Promise.all([
+    const [reqRes, stepsRes, researchRes] = await Promise.all([
       fetch(`/api/requests/${id}`),
       fetch(`/api/requests/${id}/workflow`),
+      fetch(`/api/requests/${id}/avatars`),
     ]);
     const reqData = await reqRes.json().catch(() => ({}));
     const stepsData = await stepsRes.json().catch(() => ({}));
+    const researchData = await researchRes.json().catch(() => ({}));
     if (!mountedRef.current) return;
     if (!reqRes.ok || !stepsRes.ok) {
       setError(reqData.error || stepsData.error || 'Impossible de charger la demande');
@@ -235,6 +281,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     const list: Step[] = stepsData.steps || [];
     setRequest(reqData.request || null);
     setSteps(list);
+    setResearch(researchData.research || null);
     // Compteur des fiches avatars — pilote l'affichage de la porte d'entrée (étude de marché).
     fetch(`/api/requests/${id}/workflow/profile/elements`)
       .then(async (r) => {
@@ -341,23 +388,36 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     void generate(current.stepKey);
   }, [loading, busy, current, locked, generate]);
 
-  /** Étude de marché : recherche Reddit + analyse IA, écrit les fiches AV dans l'interface. */
+  /** Phases 1-4 : étude client + problèmes scorés. ARRÊT OBLIGATOIRE avant avatars. */
   const runMarketStudy = useCallback(async () => {
     setBusy('research');
     setError('');
     setNotice('');
-    const res = await fetch(`/api/requests/${id}/avatars`, { method: 'POST' });
+    const res = await fetch(`/api/requests/${id}/avatars`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'research' }),
+    });
     const data = await res.json().catch(() => ({}));
     if (!mountedRef.current) return;
     if (!res.ok) {
       setBusy(null);
-      setError(data.error || 'Étude de marché impossible');
+      setError(data.error || 'Étude client impossible');
       return;
     }
 
-    const count = typeof data.elementCount === 'number' ? data.elementCount : 0;
-    setProfileCount(count);
-    setProfileReloadKey((k) => k + 1); // rechargement forcé du panneau de fiches
+    setResearch({
+      report: data.content || '',
+      problems: Array.isArray(data.problems) ? data.problems : [],
+      evidence: Array.isArray(data.evidence) ? data.evidence : [],
+      keywords: Array.isArray(data.keywords) ? data.keywords : [],
+      sources: Array.isArray(data.sources) ? data.sources : [],
+      notes: Array.isArray(data.notes) ? data.notes : [],
+      queries: Array.isArray(data.queries) ? data.queries : [],
+      sourceHits: typeof data.sourceHits === 'number' ? data.sourceHits : 0,
+      warning: data.warning,
+    });
+    setSelectedProblems([]);
 
     const [reqRes, stepsRes] = await Promise.all([
       fetch(`/api/requests/${id}`),
@@ -377,17 +437,60 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     }
 
     setBusy(null);
-    const parts: string[] = [];
-    parts.push(
-      data.contentUpdated === false
-        ? `Étude de marché terminée : ${count} fiche(s) avatar ajoutée(s). L’étape est déjà validée, le résumé n’a pas été modifié.`
-        : `Étude de marché terminée : ${count} fiche(s) avatar ajoutée(s)${
-            typeof data.sourceHits === 'number' && data.sourceHits > 0
-              ? `, ${data.sourceHits} verbatim(s) collecté(s) sur ${Array.isArray(data.sources) && data.sources.length ? data.sources.join(', ') : 'les forums'}`
-              : ''
-          }.`,
-    );
+    const parts: string[] = [
+      `Étude client (phases 1-4) terminée : ${(data.problems || []).length} problème(s) scoré(s), ${(data.evidence || []).length} preuve(s) P-xx.`,
+      'ARRÊT OBLIGATOIRE : sélectionnez ci-dessous les problèmes à garder avant de construire les avatars.',
+    ];
     if (Array.isArray(data.notes) && data.notes.length) parts.push(data.notes.join(' '));
+    if (data.warning) parts.push(`⚠️ ${data.warning}`);
+    setNotice(parts.join(' '));
+  }, [id, steps, syncDraft]);
+
+  /** Phases 5-6 : construit les fiches AV-xx pour les problèmes retenus par l'humain. */
+  const buildAvatars = useCallback(async (selected: string[]) => {
+    setBusy('research');
+    setError('');
+    setNotice('');
+    const res = await fetch(`/api/requests/${id}/avatars`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'avatars', selected }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!mountedRef.current) return;
+    if (!res.ok) {
+      setBusy(null);
+      setError(data.error || 'Construction des avatars impossible');
+      return;
+    }
+
+    const count = typeof data.elementCount === 'number' ? data.elementCount : 0;
+    setProfileCount(count);
+    setProfileReloadKey((k) => k + 1);
+
+    const [reqRes, stepsRes] = await Promise.all([
+      fetch(`/api/requests/${id}`),
+      fetch(`/api/requests/${id}/workflow`),
+    ]);
+    const reqData = await reqRes.json().catch(() => ({}));
+    const stepsData = await stepsRes.json().catch(() => ({}));
+    if (!mountedRef.current) return;
+    if (reqRes.ok) setRequest(reqData.request || null);
+    const stepList: Step[] = stepsRes.ok ? (stepsData.steps || []) : steps;
+    if (stepsRes.ok) setSteps(stepList);
+    const idx = Math.max(stepList.findIndex((s) => s.stepKey === 'profile'), 0);
+    setSelected(idx);
+    syncDraft(stepList[idx]);
+    if (Array.isArray(data.invalidated) && data.invalidated.length) {
+      setCascadeWarning(data.invalidated);
+    }
+
+    setBusy(null);
+    const parts: string[] = [
+      `Phases 5-6 terminées : ${count} fiche(s) avatar construite(s) pour ${selected.length} problème(s) retenu(s).`,
+    ];
+    if (data.verification) parts.push(`Vérification : ${data.verification}`);
+    if (data.recommendedAvatar) parts.push(`Recommandation : ${data.recommendedAvatar}`);
     if (data.warning) parts.push(`⚠️ ${data.warning}`);
     setNotice(parts.join(' '));
   }, [id, steps, syncDraft]);
@@ -744,7 +847,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                         <div className="text-lg font-medium text-slate-700">Aucun contenu pour le moment</div>
                         <p className="text-sm mt-1">
                           {isProfile
-                            ? 'Cliquez sur « Démarrer une étude de marché » : l’agent rédige ce document et écrit les fiches avatars.'
+                            ? 'Cliquez sur « Démarrer l’étude client » : l’agent produit le rapport des phases 1-4, puis vous choisissez les problèmes avant de construire les fiches avatars.'
                             : 'La génération automatique va démarrer dès que l’étape est prête.'}
                         </p>
                       </div>
@@ -781,9 +884,9 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                     onClick={() => void runMarketStudy()}
                     disabled={busy !== null || locked || !current}
                     className="btn-primary"
-                    title="Recherche Reddit puis analyse IA : définit tous les avatars à cibler"
+                    title="Protocole 6 phases : phases 1-4 (rapport + problèmes scorés), arrêt obligatoire, puis fiches avatars"
                   >
-                    {busy === 'research' ? 'Étude de marché en cours...' : '▶ Démarrer une étude de marché'}
+                    {busy === 'research' ? 'Étude client en cours...' : '▶ Démarrer l’étude client (phases 1-4)'}
                   </button>
                 ) : (
                   <button
@@ -814,7 +917,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   onClick={() => save(true)}
                   disabled={busy !== null || locked || !draftContent.trim() || (isProfile && profileCount === 0)}
                   className="btn-primary"
-                  title={isProfile && profileCount === 0 ? 'Lancez l’étude de marché et validez au moins une fiche avatar.' : undefined}
+                  title={isProfile && profileCount === 0 ? 'Terminez l’étude client (phases 1-6) et validez au moins une fiche avatar.' : undefined}
                 >
                   {busy === 'validate' ? 'Validation...' : 'Valider cette étape'}
                 </button>
@@ -964,7 +1067,133 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
             </div>
           </div>
 
-          {/* Étape 2 — Fiches avatars (AV-xx) : disponibles après l'étude de marché */}
+          {/* ARRÊT OBLIGATOIRE (phase 4) : sélection humaine des problèmes avant construction des avatars */}
+          {isProfile && research && research.problems.length > 0 && (
+            <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="max-w-3xl">
+                  <h3 className="text-base font-semibold text-amber-900">
+                    Arrêt obligatoire — quels problèmes garder ?
+                  </h3>
+                  <p className="text-sm text-amber-800 mt-1">
+                    Aucun avatar n’a été créé avant votre réponse. Cochez les problèmes à retenir : l’agent construira alors
+                    une fiche par problème validé et par langue ciblée (phase 5), puis vérifiera les preuves (phase 6).
+                    Le score classe les opportunités documentées, pas la taille du marché.
+                  </p>
+                </div>
+                <button
+                  onClick={() => void buildAvatars(selectedProblems)}
+                  disabled={busy !== null || selectedProblems.length === 0 || locked}
+                  className="btn-primary shrink-0"
+                  title={selectedProblems.length === 0 ? 'Sélectionnez au moins un problème' : 'Construire les fiches avatars (phases 5-6)'}
+                >
+                  {busy === 'research'
+                    ? 'Construction en cours...'
+                    : `▶ Construire les avatars (${selectedProblems.length} problème${selectedProblems.length > 1 ? 's' : ''})`}
+                </button>
+              </div>
+
+              <div className="mt-4 overflow-x-auto rounded-xl border border-amber-200 bg-white">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-amber-100/60 text-xs uppercase text-amber-900">
+                    <tr>
+                      <th className="px-3 py-2 w-10">Garder</th>
+                      <th className="px-3 py-2">N°</th>
+                      <th className="px-3 py-2">Problème permanent / déclencheur</th>
+                      <th className="px-3 py-2">Segment · Service · Zones</th>
+                      <th className="px-3 py-2 text-center">D / F / I / A</th>
+                      <th className="px-3 py-2 text-center">Total</th>
+                      <th className="px-3 py-2">Preuves</th>
+                      <th className="px-3 py-2">Canal</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-amber-100">
+                    {research.problems.map((p) => {
+                      const num = String(p.numero);
+                      const checked = selectedProblems.includes(num);
+                      return (
+                        <tr key={num} className={checked ? 'bg-indigo-50/50' : ''}>
+                          <td className="px-3 py-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={busy !== null}
+                              onChange={() =>
+                                setSelectedProblems((prev) =>
+                                  prev.includes(num) ? prev.filter((v) => v !== num) : [...prev, num],
+                                )
+                              }
+                              className="w-4 h-4 accent-indigo-600"
+                              aria-label={`Garder le problème ${num}`}
+                            />
+                          </td>
+                          <td className="px-3 py-2 font-semibold text-slate-800">{num}</td>
+                          <td className="px-3 py-2 text-slate-800">
+                            <div className="font-medium">{p.probleme}</div>
+                            <div className="text-xs text-slate-500 mt-0.5">{p.declencheur}</div>
+                            {p.recommandation && <div className="text-xs text-slate-500 mt-0.5">{p.recommandation}</div>}
+                          </td>
+                          <td className="px-3 py-2 text-xs text-slate-600">
+                            <div>{p.segment}</div>
+                            <div>{p.service} · {p.zones}</div>
+                          </td>
+                          <td className="px-3 py-2 text-center font-mono text-xs text-slate-700">
+                            {p.douleur} / {p.frequence} / {p.intention} / {p.adequation}
+                          </td>
+                          <td className="px-3 py-2 text-center font-semibold text-slate-900">
+                            {p.total}/20
+                            {p.adequation <= 2 && <div className="text-[10px] text-red-600 font-normal">écarté (A≤2)</div>}
+                          </td>
+                          <td className="px-3 py-2 text-xs text-indigo-700">{p.preuves.join(', ') || 'aucune'}</td>
+                          <td className="px-3 py-2 text-xs text-slate-600">{p.canal}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {research.evidence.length > 0 && (
+                <details className="mt-3 text-xs text-amber-900">
+                  <summary className="cursor-pointer font-medium">
+                    Registre de preuves ({research.evidence.length} extrait{research.evidence.length > 1 ? 's' : ''} P-xx)
+                  </summary>
+                  <div className="mt-2 overflow-x-auto rounded-xl border border-amber-200 bg-white">
+                    <table className="w-full text-left">
+                      <thead className="bg-amber-100/60 text-[11px] uppercase">
+                        <tr>
+                          <th className="px-2 py-1.5">ID</th>
+                          <th className="px-2 py-1.5">Citation exacte</th>
+                          <th className="px-2 py-1.5">Langue</th>
+                          <th className="px-2 py-1.5">Source / URL</th>
+                          <th className="px-2 py-1.5">Zone</th>
+                          <th className="px-2 py-1.5">Type</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-amber-100">
+                        {research.evidence.map((e) => (
+                          <tr key={e.id}>
+                            <td className="px-2 py-1.5 font-semibold">{e.id}</td>
+                            <td className="px-2 py-1.5 text-slate-700">« {e.citation} »</td>
+                            <td className="px-2 py-1.5">{e.langue}</td>
+                            <td className="px-2 py-1.5">
+                              <a href={e.url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
+                                {e.typeSource} ↗
+                              </a>
+                            </td>
+                            <td className="px-2 py-1.5">{e.zone}</td>
+                            <td className="px-2 py-1.5">{e.typePersonne}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
+
+          {/* Étape 2 — Fiches avatars (AV-xx) : construites après sélection humaine (phases 5-6) */}
           {isProfile && (
             <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -986,15 +1215,15 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                 {profileCount > 0 && (
                   <button
                     onClick={() => {
-                      if (window.confirm('Relancer l’étude de marché remplacera toutes les fiches avatars actuelles. Continuer ?')) {
+                      if (window.confirm('Relancer l’étude client (phases 1-4) remplacera le rapport et la sélection de problèmes. Les fiches avatars actuelles restent jusqu’à la construction (phases 5-6). Continuer ?')) {
                         void runMarketStudy();
                       }
                     }}
                     disabled={busy !== null || locked}
                     className="btn-secondary !py-2 !px-3 !text-sm"
-                    title="Recherche Reddit puis analyse IA : réécrit toutes les fiches avatars"
+                    title="Relance les phases 1-4 : rapport, problèmes scorés et registre de preuves"
                   >
-                    {busy === 'research' ? 'Étude de marché en cours...' : '↻ Relancer l’étude de marché'}
+                    {busy === 'research' ? 'Étude client en cours...' : '↻ Relancer l’étude client (phases 1-4)'}
                   </button>
                 )}
               </div>
@@ -1002,7 +1231,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
               {busy === 'research' && (
                 <div className="mt-4 flex items-center gap-3 text-sm text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-xl px-4 py-3">
                   <span className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-                  Étude de marché en cours : recherche sur Reddit (Canada / États-Unis), puis analyse IA des verbatims. Cela peut prendre jusqu’à une minute.
+                  Étude client en cours (phases 1-4) : analyse de l’entreprise, des zones et des concurrents, collecte de verbatims, registre de preuves P-xx et scores D/F/I/A. Cela peut prendre jusqu’à une minute.
                 </div>
               )}
 
@@ -1012,15 +1241,16 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                     Les fiches avatars ne sont pas disponibles tant que l’agent n’a pas fait son travail.
                   </div>
                   <p className="text-sm text-slate-500 mt-1 max-w-xl mx-auto">
-                    Cliquez sur « Démarrer une étude de marché » : l’agent interroge les forums (Canada / États-Unis),
-                    analyse les verbatims des prospects, puis écrit directement les fiches AV-xx dans cette interface.
+                    Cliquez sur « Démarrer l’étude client » : l’agent produit le rapport des phases 1-4 (entreprise, zones,
+                    concurrents, mots-clés, preuves P-xx et problèmes scorés), puis vous choisissez les problèmes à garder
+                    avant la construction des fiches AV-xx (phases 5-6).
                   </p>
                   <button
                     onClick={() => void runMarketStudy()}
                     disabled={busy !== null || locked}
                     className="btn-primary mt-4"
                   >
-                    {busy === 'research' ? 'Étude de marché en cours...' : '▶ Démarrer une étude de marché'}
+                    {busy === 'research' ? 'Étude client en cours...' : '▶ Démarrer l’étude client (phases 1-4)'}
                   </button>
                 </div>
               ) : (
@@ -1032,7 +1262,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                     locked={locked || busy !== null}
                     onChanged={(inv) => void handleElementsChanged(inv)}
                     title="Fiches avatars"
-                    subtitle="Chaque fiche a un ID stable (AV-01, AV-02…) pour la traçabilité. Régénérer une fiche ne touche pas aux autres."
+                    subtitle="Une fiche = 1 segment = 1 seul problème permanent = 1 langue, 34 champs avec étiquettes de preuve [CITATION P-xx] / [HYPOTHÈSE] et score D/F/I/A. ID stable (AV-01, AV-02…) pour la traçabilité."
                     onElementsLoaded={setProfileCount}
                   />
                 </div>
