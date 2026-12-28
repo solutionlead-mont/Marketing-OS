@@ -49,6 +49,27 @@ model Request {
   services            Service[]
   avatars             Avatar[]
   researchState       ResearchState?
+  offerStudy          OfferStudyState?
+}
+
+// Étape 2 « Offres » — plan de recherche concurrentielle, publicités importées
+// (PUB-xx), conclusions, questions et contrôle final. inputSignature permet de
+// détecter « Données modifiées » sans jamais relancer l'agent automatiquement.
+model OfferStudyState {
+  id             String   @id @default(cuid())
+  requestId      String   @unique
+  request        Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  ton            String   @default("Vouvoiement") // Vouvoiement | Tutoiement
+  inputSignature String   @default("")
+  planJson       String   @default("[]")
+  adsJson        String   @default("[]")
+  conclusionsJson String  @default("null")
+  questionsJson  String   @default("[]")
+  controleJson   String   @default("{}")
+  recommandationJson String @default("{}")
+  avertissementsJson String @default("[]")
+  studyStatus    String   @default("PLAN") // PLAN | NON_REALISEE | REALISEE
+  updatedAt      DateTime @updatedAt
 }
 
 // Phases 1-4 de l'étude client : rapport, problèmes scorés et registre de preuves.
@@ -166,6 +187,7 @@ model StepVersion {
   content      String?
   imagesJson   String?
   elementsJson String?  // Instantané des éléments structurés à cette version
+  studyJson    String?  // Instantané de l'étude concurrentielle (étape Offres)
   humanNotes   String?
   source       String   @default("manual") // auto | manual | generate | restore | agent
   createdById  String?
@@ -186,6 +208,8 @@ model WorkflowElement {
   order        Int
   data         String    // JSON de l'élément
   previousData String?   // JSON de l'entrée précédente (bouton « Entrée précédente »)
+  proposedData String?   // Proposition IA non appliquée (champs modifiés par l'humain conservés)
+  humanModified String?  // JSON des champs modifiés à la main (jamais écrasés)
   status       String    @default("A_VALIDER") // A_VALIDER (édit agent) | VALIDATED (édit humain)
   source       String    @default("agent") // agent | human | regenerate
   createdAt    DateTime  @default(now())

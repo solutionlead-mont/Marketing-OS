@@ -34,6 +34,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       content: v.content,
       imagesJson: v.imagesJson,
       elementsJson: v.elementsJson,
+      studyJson: v.studyJson,
       humanNotes: v.humanNotes,
     })),
   });

@@ -6,7 +6,9 @@ import { toAiContext } from '@/lib/request-context';
 import { WORKFLOW_STEPS } from '@/lib/workflow';
 import { cascadeInvalidation, createStepVersion } from '@/lib/versions';
 import { StructuredElement, StructuredStepKey, createDefaultCaptureSpaces, createDefaultOfferSpaces, generateStructuredStep, isStructuredStep, listElements, renderElementsMarkdown } from '@/lib/elements';
-import { generateOffresStep } from '@/lib/offres';
+import { generateOffresStep, persistGeneratedOffres } from '@/lib/offres';
+import { loadOfferStudy } from '@/lib/offer-study';
+import { offreControleValide, renderOffresDocument } from '@/lib/offer-document';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string }> };
 
@@ -37,6 +39,15 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (imageUrl !== undefined) data.imageUrl = imageUrl;
 
   if (validate) {
+    if (stepKey === 'offres') {
+      const { state } = await loadOfferStudy(id);
+      if (!offreControleValide(state.controleFinal)) {
+        return NextResponse.json(
+          { error: 'Validation bloquée : le contrôle final doit répondre OUI aux questions 1, 2, 5, 6 et 7.' },
+          { status: 400 },
+        );
+      }
+    }
     data.status = 'VALIDATED';
     data.validatedAt = new Date();
   } else if (content !== undefined && step.status === 'PENDING') {
@@ -58,7 +69,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
   let invalidated: { stepKey: string; title: string; stepOrder: number }[] = [];
   if (contentChanged) {
-    await createStepVersion(id, stepKey, updated, validate ? 'manual' : versionSource, session.id);
+    const studyJson = stepKey === 'offres' ? JSON.stringify((await loadOfferStudy(id)).state) : undefined;
+    await createStepVersion(id, stepKey, { ...updated, studyJson }, validate ? 'manual' : versionSource, session.id);
 
     // Une étape validée est modifiée → les étapes suivantes validées repassent
     // au statut « À valider » (GENERATED). L'humain peut ignorer l'avertissement.
@@ -124,16 +136,37 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
   try {
     const structured = isStructuredStep(stepKey);
     let dataElementsJson: string | undefined;
-    const artifacts: { content: string; images?: GeneratedImage[]; elements?: StructuredElement[]; apiError?: string; warning?: string } =
-      stepKey === 'offres'
-        ? await generateOffresStep(
-            { ...toAiContext(request), services: request.services },
-            previous,
-            avatarElements,
-          )
-        : structured
-          ? await generateStructuredStep(stepKey as StructuredStepKey, toAiContext(request), previous)
-          : await generateStepArtifacts(stepKey, toAiContext(request), previous);
+    let artifacts: { content: string; images?: GeneratedImage[]; elements?: StructuredElement[]; apiError?: string; warning?: string };
+
+    // OFFRES : protocole « Architecte des offres » — étude concurrentielle,
+    // contrôle final et protection des champs modifiés à la main.
+    if (stepKey === 'offres') {
+      const { state } = await loadOfferStudy(id);
+      const existing = await listElements(id, 'offres');
+      artifacts = await generateOffresStep(
+        { ...toAiContext(request), services: request.services },
+        previous,
+        avatarElements,
+        state,
+        existing,
+      );
+      const saved = await persistGeneratedOffres(id, artifacts.elements || [], session.id);
+      const updated = await prisma.workflowStep.update({
+        where: { requestId_stepKey: { requestId: id, stepKey } },
+        data: { content: saved.content, status: 'GENERATED', humanNotes: null },
+      });
+      const current = allSteps.find((s) => s.stepKey === stepKey);
+      const invalidated = current?.status === 'VALIDATED' ? await cascadeInvalidation(id, current.stepOrder) : [];
+      await prisma.aiRun.update({
+        where: { id: aiRun.id },
+        data: { status: 'DONE', output: artifacts.apiError ? `${saved.content}\n\n> ⚠️ ${artifacts.apiError}` : saved.content },
+      });
+      return NextResponse.json({ step: updated, invalidated, warning: artifacts.warning, apiError: artifacts.apiError });
+    }
+
+    artifacts = structured
+      ? await generateStructuredStep(stepKey as StructuredStepKey, toAiContext(request), previous)
+      : await generateStepArtifacts(stepKey, toAiContext(request), previous);
 
     // Étapes structurées : les éléments sont la source de vérité.
     if (structured) {
@@ -156,9 +189,6 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
             source: 'agent',
           })),
         });
-      } else if (stepKey === 'offres') {
-        // OFFRES : un espace par avatar même si l'IA n'a rien renvoyé.
-        await createDefaultOfferSpaces(id);
       } else if (stepKey === 'captures') {
         // CAPTURES : une architecture par offre même si l'IA n'a rien renvoyé.
         await createDefaultCaptureSpaces(id);

@@ -5,20 +5,24 @@ import { useCallback, useEffect, useState } from 'react';
 type ElementField = {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable';
+  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants';
   placeholder?: string;
   options?: string[];
+  component?: { prefix: string };
   visibleWhen?: { key: string; is: string };
 };
 
-type Draft = Record<string, string | string[]>;
+type Obj = Record<string, unknown>;
+type Draft = Record<string, unknown>;
 
 type StructuredElement = {
   id: string;
   stableId: string;
   order: number;
-  data: Record<string, unknown>;
-  previousData: Record<string, unknown> | null;
+  data: Obj;
+  previousData: Obj | null;
+  proposedData?: Obj | null;
+  humanModified?: Record<string, true> | null;
   status: string; // A_VALIDER | VALIDATED
   source: string; // agent | human | regenerate
 };
@@ -36,54 +40,125 @@ const SOURCE_LABELS: Record<string, string> = {
   regenerate: 'Régénéré par l’IA',
 };
 
+const VARIANT_ELEMENTS = ['Accroche', 'Promesse', 'Garantie', 'Bonus', 'Lead magnet', 'Incitatif', 'Preuve', 'Appel à l’action'];
+const VARIANT_ANGLES = ['Douleur', 'Résultat', 'Budget', 'Délai', 'Efforts', 'Différenciation', 'Preuve sociale'];
+const HESITATIONS = ['Délai', 'Résultat', 'Budget', 'Efforts', 'Déclencheur', 'Aucune'];
+const LABELS = ['[PROPOSITION]', '[CONFIRMÉ]', '[À CONFIRMER]', '[PUB-xx]'];
+
 function displayValue(field: ElementField, value: unknown): string {
   if (value === undefined || value === null || value === '') return '—';
   if (Array.isArray(value)) {
-    const items = value.map((v) => String(v).trim()).filter(Boolean);
+    const items = value.map((v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v).trim())).filter(Boolean);
     return items.length ? (field.type === 'repeatable' ? items.join(' | ') : items.join(', ')) : '—';
   }
+  if (value && typeof value === 'object') return JSON.stringify(value, null, 2);
   return String(value);
 }
 
-function dataToDraft(fields: ElementField[], data: Record<string, unknown>): Draft {
+function dataToDraft(fields: ElementField[], data: Obj): Draft {
   const draft: Draft = {};
   for (const f of fields) {
     const v = data[f.key];
-    draft[f.key] = f.type === 'repeatable'
+    draft[f.key] = f.type === 'repeatable' || f.type === 'list'
       ? (Array.isArray(v) ? v.map(String) : [])
-      : Array.isArray(v) ? v.join(', ') : v === undefined || v === null ? '' : String(v);
+      : f.type === 'localized' || f.type === 'components' || f.type === 'variants'
+        ? (v === undefined || v === null ? (f.type === 'localized' ? {} : []) : v)
+        : v === undefined || v === null ? '' : String(v);
   }
   return draft;
 }
 
-function draftToData(fields: ElementField[], draft: Draft): Record<string, unknown> {
-  const data: Record<string, unknown> = {};
+function draftToData(fields: ElementField[], draft: Draft): Obj {
+  const data: Obj = {};
   for (const f of fields) {
-    if (f.type === 'repeatable') {
-      const list = (Array.isArray(draft[f.key]) ? (draft[f.key] as string[]) : []).map((s) => String(s).trim()).filter(Boolean);
+    const v = draft[f.key];
+    if (f.type === 'repeatable' || f.type === 'list') {
+      const list = (Array.isArray(v) ? v : []).map((x) => String(x).trim()).filter(Boolean);
       if (list.length) data[f.key] = list;
       continue;
     }
-    const raw = typeof draft[f.key] === 'string' ? (draft[f.key] as string).trim() : '';
+    if (f.type === 'localized' || f.type === 'components' || f.type === 'variants') {
+      if (f.type === 'localized' && v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v as Obj).length) {
+        data[f.key] = v;
+      } else if ((f.type === 'components' || f.type === 'variants') && Array.isArray(v) && v.length) {
+        data[f.key] = v;
+      }
+      continue;
+    }
+    const raw = typeof v === 'string' ? v.trim() : '';
     if (!raw) continue;
-    data[f.key] = f.type === 'list'
-      ? raw.split(/[,;]+/).map((s) => s.trim()).filter(Boolean)
-      : raw;
+    data[f.key] = raw;
   }
   return data;
 }
 
 function elementTitle(el: StructuredElement): string {
-  const t =
-    el.data.messageGlobal || el.data.nom || el.data.titre || el.data.probleme || el.data.headlineOptin || el.data.statement || el.data.label || el.data.title ||
-    (el.data.offreCible ? `Capture ${el.data.offreCible}` : '') ||
-    (el.data.avatarCible ? `Offre pour ${el.data.avatarCible}` : '');
+  const d = el.data;
+  const loc = d.textesParLangue && typeof d.textesParLangue === 'object' && !Array.isArray(d.textesParLangue)
+    ? (d.textesParLangue as Obj) : null;
+  const first = loc ? (loc.Français || loc.Anglais || Object.values(loc)[0]) : null;
+  const nom = first && typeof first === 'object' && !Array.isArray(first) ? (first as Obj).nomOffre : null;
+  const t = (Array.isArray(nom) ? nom[0] : nom) ||
+    d.numeroOffre || d.messageGlobal || d.nom || d.titre || d.probleme || d.headlineOptin || d.statement ||
+    (el.stableId.startsWith('O-') && Array.isArray(d.avatarsCibles) ? `Offre pour ${(d.avatarsCibles as string[]).join(', ')}` : '') ||
+    (d.offreCible ? `Capture ${d.offreCible}` : '') ||
+    (d.avatarCible ? `Offre pour ${d.avatarCible}` : '');
   return typeof t === 'string' && t.trim() ? t.trim().replace(/\s+/g, ' ').slice(0, 90) : el.stableId;
 }
 
-function isFieldVisible(field: ElementField, data: Record<string, unknown>): boolean {
+function isFieldVisible(field: ElementField, data: Obj): boolean {
   if (!field.visibleWhen) return true;
-  return data[field.visibleWhen.key] === field.visibleWhen.is;
+  const v = data[field.visibleWhen.key];
+  return String(v) === field.visibleWhen.is;
+}
+
+function renderStructuredReadonly(field: ElementField, value: unknown) {
+  if (field.type === 'localized') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return displayValue(field, value);
+    return (
+      <div className="space-y-2">
+        {Object.entries(value as Obj).map(([lang, inner]) => (
+          <div key={lang} className="rounded-lg border border-slate-200 bg-white p-2.5">
+            <p className="text-xs font-semibold text-indigo-700 mb-1">{lang}</p>
+            {inner && typeof inner === 'object' && !Array.isArray(inner) ? (
+              <div className="space-y-1">
+                {Object.entries(inner as Obj).map(([k, v]) => (
+                  <p key={k} className="text-xs text-slate-700 whitespace-pre-wrap">
+                    <span className="font-medium text-slate-500">{k} : </span>
+                    {Array.isArray(v) ? (v as unknown[]).join(' | ') : String(v ?? '')}
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-700 whitespace-pre-wrap">{String(inner ?? '')}</p>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (field.type === 'components' || field.type === 'variants') {
+    if (!Array.isArray(value) || !value.length) return '—';
+    return (
+      <ul className="space-y-2">
+        {(value as Obj[]).map((item, i) => (
+          <li key={i} className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 space-y-0.5">
+            <div className="flex flex-wrap gap-2 font-semibold text-indigo-700">
+              <span>{String(item.code || '')}</span>
+              {item.label ? <span className="font-normal text-slate-500">{String(item.label)}</span> : null}
+              {item.hesitation ? <span className="font-normal text-slate-500">Hésitation : {String(item.hesitation)}</span> : null}
+              {item.elementTeste ? <span className="font-normal text-slate-500">Élément : {String(item.elementTeste)}</span> : null}
+              {item.angle ? <span className="font-normal text-slate-500">Angle : {String(item.angle)}</span> : null}
+            </div>
+            {Object.entries(item).filter(([k]) => !['code', 'label', 'hesitation', 'elementTeste', 'angle'].includes(k)).map(([k, v]) => (
+              <p key={k} className="whitespace-pre-wrap"><span className="font-medium text-slate-500">{k} : </span>{Array.isArray(v) ? v.join(' ; ') : String(v ?? '')}</p>
+            ))}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return displayValue(field, value);
 }
 
 export default function ElementsPanel({
@@ -99,11 +174,8 @@ export default function ElementsPanel({
   stepKey: string;
   locked: boolean;
   onChanged: (invalidated: InvalidatedStep[]) => void;
-  /** Titre du panneau (défaut : « Éléments structurés »). */
   title?: string;
-  /** Sous-titre expliquant la traçabilité (défaut : IDs O/CAP/AD). */
   subtitle?: string;
-  /** Nombre d'éléments après chaque chargement — permet à la page d'afficher la porte d'entrée. */
   onElementsLoaded?: (count: number) => void;
 }) {
   const [elements, setElements] = useState<StructuredElement[]>([]);
@@ -116,6 +188,7 @@ export default function ElementsPanel({
   const [adding, setAdding] = useState(false);
   const [addDraft, setAddDraft] = useState<Draft>({});
   const [viewingPreviousId, setViewingPreviousId] = useState<string | null>(null);
+  const [viewingProposalId, setViewingProposalId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/requests/${requestId}/workflow/${stepKey}/elements`);
@@ -138,6 +211,7 @@ export default function ElementsPanel({
     setEditingId(null);
     setAdding(false);
     setViewingPreviousId(null);
+    setViewingProposalId(null);
     void load();
   }, [load]);
 
@@ -158,6 +232,7 @@ export default function ElementsPanel({
     setEditingId(el.id);
     setDraft(dataToDraft(fields, el.data));
     setViewingPreviousId(null);
+    setViewingProposalId(null);
     setAdding(false);
   }
 
@@ -208,8 +283,7 @@ export default function ElementsPanel({
     setBusy(null);
   }
 
-  /** Téléversement d'un document PDF (« Contexte supplémentaire ») vers /api/upload. */
-  async function uploadFile(file: File | undefined, onChange: (k: string, v: string | string[]) => void, key: string) {
+  async function uploadFile(file: File | undefined, onChange: (k: string, v: unknown) => void, key: string) {
     if (!file) return;
     setError('');
     const form = new FormData();
@@ -224,37 +298,187 @@ export default function ElementsPanel({
     onChange(key, String(data.path || ''));
   }
 
-  const renderFields = (values: Record<string, unknown>, readOnly = true) => (
-    <dl className="mt-3 space-y-1.5">
-      {fields.filter((f) => isFieldVisible(f, values)).map((f) => (
-        <div key={f.key} className="grid grid-cols-[140px_1fr] gap-2 text-sm">
-          <dt className="text-slate-500 font-medium">{f.label}</dt>
-          <dd className={`text-slate-800 ${f.type === 'textarea' || f.type === 'repeatable' ? 'whitespace-pre-wrap' : ''}`}>
-            {f.type === 'file' && typeof values[f.key] === 'string' && values[f.key] ? (
-              <a href={String(values[f.key])} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
-                Voir le document PDF
-              </a>
-            ) : f.type === 'repeatable' && Array.isArray(values[f.key]) && (values[f.key] as unknown[]).length ? (
-              <ul className="list-disc pl-4 space-y-1">
-                {(values[f.key] as unknown[]).map((item, i) => (
-                  <li key={i}>{String(item)}</li>
-                ))}
-              </ul>
-            ) : (
-              displayValue(f, values[f.key])
-            )}
-          </dd>
-        </div>
-      ))}
+  const renderFields = (values: Obj, readOnly = true) => (
+    <dl className="mt-3 space-y-2">
+      {fields.filter((f) => isFieldVisible(f, values)).map((f) => {
+        const v = values[f.key];
+        if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return null;
+        return (
+          <div key={f.key} className="grid grid-cols-[160px_1fr] gap-2 text-sm">
+            <dt className="text-slate-500 font-medium">{f.label}</dt>
+            <dd className={`text-slate-800 ${['textarea', 'repeatable', 'localized', 'components', 'variants'].includes(f.type) ? 'whitespace-pre-wrap' : ''}`}>
+              {f.type === 'file' && typeof v === 'string' && v ? (
+                <a href={v} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Voir le document PDF</a>
+              ) : f.type === 'repeatable' && Array.isArray(v) ? (
+                <ul className="list-disc pl-4 space-y-1">{(v as unknown[]).map((item, i) => <li key={i}>{String(item)}</li>)}</ul>
+              ) : ['localized', 'components', 'variants'].includes(f.type) ? (
+                renderStructuredReadonly(f, v)
+              ) : (
+                displayValue(f, v)
+              )}
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 
-  const renderForm = (values: Draft, onChange: (k: string, v: string | string[]) => void) => (
+  /** Éditeur des champs structurés (localized / composants / variantes). */
+  const renderStructuredForm = (
+    f: ElementField,
+    values: Draft,
+    onChange: (k: string, v: unknown) => void,
+  ) => {
+    const raw = values[f.key];
+    if (f.type === 'localized') {
+      const obj: Obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Obj) : {};
+      const langs = Object.keys(obj).length ? Object.keys(obj) : ['Français'];
+      return (
+        <div className="space-y-3">
+          {langs.map((lang) => {
+            const inner: Obj = obj[lang] && typeof obj[lang] === 'object' && !Array.isArray(obj[lang]) ? (obj[lang] as Obj) : {};
+            const updateInner = (key: string, val: unknown) =>
+              onChange(f.key, { ...obj, [lang]: { ...inner, [key]: val } });
+            return (
+              <div key={lang} className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                <p className="text-xs font-semibold text-indigo-700">{lang}</p>
+                {Object.keys(inner).length === 0 && !obj[lang] ? <p className="text-[11px] text-slate-400">Champs vides</p> : null}
+                {Object.keys(inner).map((k) =>
+                  Array.isArray(inner[k]) ? (
+                    <div key={k}>
+                      <label className="field-label !text-xs">{k} (1 par ligne)</label>
+                      <textarea
+                        className="input-modern !min-h-[70px] !text-xs"
+                        value={(inner[k] as unknown[]).map(String).join('\n')}
+                        onChange={(e) => updateInner(k, e.target.value.split('\n').map((s) => s.trim()).filter(Boolean))}
+                      />
+                    </div>
+                  ) : (
+                    <div key={k}>
+                      <label className="field-label !text-xs">{k}</label>
+                      <textarea
+                        className="input-modern !min-h-[70px] !text-xs"
+                        value={String(inner[k] ?? '')}
+                        onChange={(e) => updateInner(k, e.target.value)}
+                      />
+                    </div>
+                  ),
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    const list: Obj[] = Array.isArray(raw) ? (raw as Obj[]) : [];
+    const prefix = f.component?.prefix || 'VA';
+    const updateItem = (i: number, patch: Obj) =>
+      onChange(f.key, list.map((item, j) => (j === i ? { ...item, ...patch } : item)));
+    const removeItem = (i: number) => onChange(f.key, list.filter((_, j) => j !== i));
+    const nextCode = () => `${prefix}-${String(list.length + 1).padStart(3, '0')}`;
+
+    const testedElements = new Set(list.map((x) => String(x.elementTeste || '')));
+    const testedAngles = new Set(list.map((x) => String(x.angle || '')));
+    const nextElement = VARIANT_ELEMENTS.find((e) => !testedElements.has(e)) || VARIANT_ELEMENTS[0];
+    const nextAngle = VARIANT_ANGLES.find((a) => !testedAngles.has(a)) || VARIANT_ANGLES[0];
+
+    return (
+      <div className="space-y-2">
+        {list.map((item, i) => (
+          <div key={i} className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-indigo-700 font-mono">{String(item.code || `${prefix}-${i + 1}`)}</span>
+              <button type="button" onClick={() => removeItem(i)} className="text-xs text-red-600 hover:underline">Supprimer</button>
+            </div>
+            {f.type === 'components' ? (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="field-label !text-xs">Hésitation liée</label>
+                    <select className="input-modern !text-xs" value={String(item.hesitation || '')} onChange={(e) => updateItem(i, { hesitation: e.target.value })}>
+                      <option value="">— Choisir —</option>
+                      {HESITATIONS.map((h) => <option key={h} value={h}>{h}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="field-label !text-xs">Étiquette</label>
+                    <select className="input-modern !text-xs" value={String(item.label || '')} onChange={(e) => updateItem(i, { label: e.target.value })}>
+                      <option value="">— Choisir —</option>
+                      {LABELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="field-label !text-xs">Texte du composant</label>
+                  <textarea className="input-modern !min-h-[70px] !text-xs" value={String(item.texte || '')} onChange={(e) => updateItem(i, { texte: e.target.value })} />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="field-label !text-xs">Langue</label>
+                    <select className="input-modern !text-xs" value={String(item.langue || 'Français')} onChange={(e) => updateItem(i, { langue: e.target.value })}>
+                      <option value="Français">Français</option>
+                      <option value="Anglais">Anglais</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="field-label !text-xs">Élément testé (1 seul)</label>
+                    <select className="input-modern !text-xs" value={String(item.elementTeste || '')} onChange={(e) => updateItem(i, { elementTeste: e.target.value })}>
+                      <option value="">— Choisir —</option>
+                      {VARIANT_ELEMENTS.map((e) => <option key={e} value={e}>{e}{testedElements.has(e) && String(item.elementTeste) !== e ? ' (déjà testé)' : ''}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="field-label !text-xs">Angle</label>
+                  <select className="input-modern !text-xs" value={String(item.angle || '')} onChange={(e) => updateItem(i, { angle: e.target.value })}>
+                    <option value="">— Choisir —</option>
+                    {VARIANT_ANGLES.map((a) => <option key={a} value={a}>{a}{testedAngles.has(a) && String(item.angle) !== a ? ' (déjà testé)' : ''}</option>)}
+                  </select>
+                </div>
+                {(['versionTemoins', 'nouvelleVersion', 'texteComplet', 'hypothese'] as const).map((k) => (
+                  <div key={k}>
+                    <label className="field-label !text-xs">{k === 'versionTemoins' ? 'Version témoin de cet élément' : k === 'nouvelleVersion' ? 'Nouvelle version' : k === 'texteComplet' ? 'Texte complet' : 'Hypothèse (« Nous pensons que… parce que… »)'}</label>
+                    <textarea className="input-modern !min-h-[60px] !text-xs" value={String(item[k] || '')} onChange={(e) => updateItem(i, { [k]: e.target.value })} />
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => onChange(f.key, [
+            ...list,
+            f.type === 'components'
+              ? { code: nextCode(), hesitation: '', label: '[PROPOSITION]', texte: '' }
+              : { code: nextCode(), langue: 'Français', elementTeste: nextElement, angle: nextAngle, versionTemoins: '', nouvelleVersion: '', texteComplet: '', hypothese: '' },
+          ])}
+          className="btn-secondary !py-1 !px-2.5 !text-xs"
+        >
+          + {f.type === 'variants' ? 'Ajouter une variante sur un élément / angle non testé' : `Ajouter un composant ${prefix}`}
+        </button>
+      </div>
+    );
+  };
+
+  const renderForm = (values: Draft, onChange: (k: string, v: unknown) => void) => (
     <div className="mt-3 space-y-3">
       {fields.filter((f) => isFieldVisible(f, values)).map((f) => {
         const current = values[f.key];
+        if (['localized', 'components', 'variants'].includes(f.type)) {
+          return (
+            <div key={f.key}>
+              <label className="field-label">{f.label}</label>
+              {renderStructuredForm(f, values, onChange)}
+            </div>
+          );
+        }
         if (f.type === 'repeatable') {
-          const items = Array.isArray(current) ? current : [];
+          const items = Array.isArray(current) ? current.map(String) : [];
           return (
             <div key={f.key}>
               <label className="field-label">{f.label}</label>
@@ -318,9 +542,7 @@ export default function ElementsPanel({
                   onChange={(e) => void uploadFile(e.target.files?.[0], onChange, f.key)}
                 />
                 {typeof current === 'string' && current ? (
-                  <a href={current} target="_blank" rel="noreferrer" className="text-xs text-indigo-600 hover:underline">
-                    Voir le PDF joint
-                  </a>
+                  <a href={current} target="_blank" rel="noreferrer" className="text-xs text-indigo-600 hover:underline">Voir le PDF joint</a>
                 ) : (
                   <span className="text-xs text-slate-400">Aucun document</span>
                 )}
@@ -347,7 +569,7 @@ export default function ElementsPanel({
           <p className="text-sm text-slate-500">
             {subtitle || (
               <>
-                Chaque élément a un ID stable ({stepKey === 'offres' ? 'O-01, O-02…' : stepKey === 'captures' ? 'CAP-01, CAP-02…' : stepKey === 'profile' ? 'AV-01, AV-02…' : 'AD-01, AD-02…'}) pour la traçabilité. Régénérer un élément ne touche pas aux autres.
+                Chaque élément a un ID stable ({stepKey === 'offres' ? 'O-01, O-02… (OF-001…)' : stepKey === 'captures' ? 'CAP-01, CAP-02…' : stepKey === 'profile' ? 'AV-01, AV-02…' : 'AD-01, AD-02…'}) pour la traçabilité. Régénérer un élément ne touche pas aux autres.
               </>
             )}
           </p>
@@ -384,42 +606,52 @@ export default function ElementsPanel({
         {loading ? (
           <p className="text-sm text-slate-500">Chargement des éléments…</p>
         ) : elements.length === 0 && !adding ? (
-          <p className="text-sm text-slate-500">
-            Aucun élément pour l’instant. Générez cette étape avec l’IA ou ajoutez un élément manuellement.
-          </p>
+          <p className="text-sm text-slate-500">Aucun élément pour l’instant. Générez cette étape avec l’IA ou ajoutez un élément manuellement.</p>
         ) : (
           elements.map((el) => {
             const status = STATUS_LABELS[el.status] || STATUS_LABELS.A_VALIDER;
             const isEditing = editingId === el.id;
             const showPrevious = viewingPreviousId === el.id && !!el.previousData;
+            const showProposal = viewingProposalId === el.id && !!el.proposedData;
+            const prudence = typeof el.data.avertissementConfiance === 'string' && el.data.avertissementConfiance.includes('[À TESTER AVEC PRUDENCE]');
+            const modifiedKeys = el.humanModified ? Object.keys(el.humanModified) : [];
             return (
               <div key={el.id} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 font-mono">
-                      {el.stableId}
+                      {el.stableId}{typeof el.data.numeroOffre === 'string' ? ` · ${el.data.numeroOffre}` : ''}
                     </span>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${status.cls}`}>
-                      {status.label}
-                    </span>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${status.cls}`}>{status.label}</span>
                     <span className="text-[11px] text-slate-400">{SOURCE_LABELS[el.source] || el.source}</span>
+                    {modifiedKeys.length > 0 && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200" title={`Champs protégés : ${modifiedKeys.join(', ')}`}>
+                        {modifiedKeys.length} champ(s) modifié(s) à la main — protégés
+                      </span>
+                    )}
+                    {prudence && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">[À TESTER AVEC PRUDENCE]</span>
+                    )}
                   </div>
                   {!isEditing && (
                     <div className="flex flex-wrap gap-1.5">
-                      <button
-                        onClick={() => startEdit(el)}
-                        disabled={locked || busy !== null}
-                        className="btn-secondary !py-1 !px-2.5 !text-xs"
-                      >
-                        Modifier
-                      </button>
+                      <button onClick={() => startEdit(el)} disabled={locked || busy !== null} className="btn-secondary !py-1 !px-2.5 !text-xs">Modifier</button>
                       {el.previousData && (
                         <button
-                          onClick={() => setViewingPreviousId(showPrevious ? null : el.id)}
+                          onClick={() => { setViewingPreviousId(showPrevious ? null : el.id); setViewingProposalId(null); }}
                           className="btn-secondary !py-1 !px-2.5 !text-xs"
                           title="Consulter l’entrée précédente de cet élément"
                         >
                           {showPrevious ? 'Masquer l’entrée précédente' : 'Entrée précédente'}
+                        </button>
+                      )}
+                      {el.proposedData && (
+                        <button
+                          onClick={() => { setViewingProposalId(showProposal ? null : el.id); setViewingPreviousId(null); }}
+                          className="btn-secondary !py-1 !px-2.5 !text-xs !text-amber-800"
+                          title="Consulter la proposition IA non appliquée sur vos champs modifiés"
+                        >
+                          {showProposal ? 'Masquer la proposition IA' : 'Proposition IA'}
                         </button>
                       )}
                       <button
@@ -450,14 +682,8 @@ export default function ElementsPanel({
                       <button onClick={() => void saveEdit(el)} disabled={busy !== null} className="btn-primary !py-2 !px-4 !text-sm">
                         {busy === 'save' ? 'Enregistrement…' : 'Enregistrer (→ Validé)'}
                       </button>
-                      <button onClick={() => setEditingId(null)} className="btn-secondary !py-2 !px-4 !text-sm">
-                        Annuler
-                      </button>
-                      <button
-                        onClick={() => void regenElement(el)}
-                        disabled={busy !== null}
-                        className="btn-secondary !py-2 !px-4 !text-sm"
-                      >
+                      <button onClick={() => setEditingId(null)} className="btn-secondary !py-2 !px-4 !text-sm">Annuler</button>
+                      <button onClick={() => void regenElement(el)} disabled={busy !== null} className="btn-secondary !py-2 !px-4 !text-sm">
                         ↻ Régénérer avec l’IA (→ À valider)
                       </button>
                     </div>
@@ -468,8 +694,21 @@ export default function ElementsPanel({
 
                 {showPrevious && el.previousData && (
                   <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-                    <p className="text-xs font-semibold text-amber-800 mb-1">Entrée précédente</p>
+                    <p className="text-xs font-semibold text-amber-800 mb-1">Ancienne version (avant modification / régénération)</p>
                     {renderFields(el.previousData)}
+                  </div>
+                )}
+                {showProposal && el.proposedData && (
+                  <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3">
+                    <p className="text-xs font-semibold text-sky-800 mb-1">Nouvelle proposition IA (vos champs modifiés à la main ont été conservés)</p>
+                    <dl className="space-y-2">
+                      {Object.entries(el.proposedData).map(([k, v]) => (
+                        <div key={k} className="grid grid-cols-[160px_1fr] gap-2 text-xs">
+                          <dt className="font-medium text-slate-500">{k}</dt>
+                          <dd className="text-slate-800 whitespace-pre-wrap">{displayValue({ key: k, label: k, type: 'text' }, v)}</dd>
+                        </div>
+                      ))}
+                    </dl>
                   </div>
                 )}
               </div>

@@ -25,9 +25,10 @@ export function hasElements(stepKey: string): stepKey is ElementStepKey {
 export type ElementField = {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable';
+  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants';
   placeholder?: string;
   options?: string[]; // pour select
+  component?: { prefix: string }; // pour components (GA / BO / LM / RA / UR)
   visibleWhen?: { key: string; is: string }; // affiché seulement si la valeur d'un autre champ correspond
 };
 
@@ -117,45 +118,59 @@ export const ELEMENT_CONFIGS: Record<ElementStepKey, ElementConfig> = {
     singular: 'Offre',
     plural: 'Offres',
     fields: [
-      { key: 'avatarCible', label: '* Avatar ciblé', type: 'text', placeholder: 'AV-01' },
-      { key: 'promesseDelai', label: 'Promesse de délai', type: 'textarea', placeholder: 'Délai concret issu de l’hésitation sur le délai' },
-      { key: 'promesseResultat', label: 'Promesse de résultat', type: 'textarea', placeholder: 'Résultat concret issu de l’hésitation sur le résultat' },
-      { key: 'promesseBudget', label: 'Promesse sur le budget', type: 'textarea', placeholder: 'Ce qui rassure sur le coût / la transparence budgétaire' },
-      { key: 'promesseEfforts', label: 'Promesse sur les efforts à fournir / contraintes', type: 'textarea', placeholder: 'Ce que le client n’a pas à faire, ou les contraintes levées' },
-      {
-        key: 'garantie',
-        label: 'Garantie',
-        type: 'repeatable',
-        placeholder: 'Si tu n’obtiens pas [promesse] [dans tel délai], on [conséquence] si [condition]',
-      },
-      {
-        key: 'bonus',
-        label: 'Bonus',
-        type: 'repeatable',
-        placeholder: '[Nom avec un bénéfice] (valeur de X $): [ce que c’est] + [l’hésitation qu’il règle] + [condition]',
-      },
-      { key: 'leadMagnet', label: 'Lead Magnet', type: 'repeatable', placeholder: 'Contenu offert qui règle une hésitation préalable (ex : guide, checklist, comparatif)' },
-      { key: 'rarete', label: 'Rareté', type: 'textarea', placeholder: 'Limite réelle et vérifiable (places, créneaux, stock)' },
-      { key: 'urgence', label: 'Urgence', type: 'textarea', placeholder: '[Ce qu’il obtient] si tu [action] avant le [date précise]' },
-      { key: 'messageGlobal', label: '* Message global', type: 'textarea', placeholder: 'Message principal, concret et ciblé pour cet avatar' },
-      {
-        key: 'variantesMessage',
-        label: 'Variante courte du message avec des éléments ciblés',
-        type: 'repeatable',
-        placeholder: 'Angle court ciblant le problème formulé, un préjugé ou une hésitation',
-      },
+      { key: 'numeroOffre', label: '1. Numéro de l’offre', type: 'text', placeholder: 'OF-001' },
+      { key: 'avatarsCibles', label: '2. Avatar(s) ciblé(s)', type: 'list', placeholder: 'AV-01, AV-03' },
+      { key: 'serviceLie', label: '3. Service lié', type: 'text', placeholder: 'SV-01 / S-01' },
+      { key: 'langues', label: '4. Langue(s)', type: 'select', options: ['Français', 'Anglais', 'Les deux'] },
+      { key: 'textesParLangue', label: '5-6. Nom de l’offre (3 propositions) & Promesse principale', type: 'localized' },
+      { key: 'mecanismeAttraction', label: '7. Mécanisme d’attraction', type: 'select', options: ['Douleur / solution', 'Offre', 'Autorité / preuve sociale', 'Curiosité', 'FOMO'] },
+      { key: 'pourquoiMecanisme', label: '8. Pourquoi ce mécanisme', type: 'textarea' },
+      { key: 'mecanismeActivation', label: '9. Mécanisme d’activation', type: 'select', options: ['Durée limitée', 'Places limitées', 'Gratuité', 'Rabais', 'Bonus', 'Aucun'] },
+      { key: 'conditionActivation', label: '10. Condition réelle de l’activation', type: 'textarea', placeholder: '[CONFIRMÉ] / [À CONFIRMER] — jamais inventée' },
+      { key: 'lienDeclencheur', label: '11. Lien avec le déclencheur de l’avatar', type: 'textarea' },
+      { key: 'differenceSolutions', label: '12. Différence avec les solutions déjà essayées', type: 'textarea' },
+      { key: 'contenuOffre', label: '13. Contenu de l’offre', type: 'textarea' },
+      { key: 'benefices', label: '14. Bénéfices (4 maximum, 5 à 7 mots chacun)', type: 'repeatable', placeholder: 'Résultat concret en 5 à 7 mots' },
+      { key: 'prixIncitatif', label: '15. Prix ou incitatif', type: 'textarea', placeholder: '[CONFIRMÉ] ou [À CONFIRMER] — aucun prix inventé' },
+      { key: 'preuves', label: '16. Preuves à utiliser', type: 'repeatable', placeholder: '[CONFIRMÉ] avis, photo, témoignage autorisé, PPUB-xx' },
+      { key: 'reponseDelai', label: '17. Réponse à l’hésitation sur le délai', type: 'textarea' },
+      { key: 'reponseResultat', label: '18. Réponse à l’hésitation sur le résultat', type: 'textarea' },
+      { key: 'reponseBudget', label: '19. Réponse à l’hésitation sur le budget', type: 'textarea' },
+      { key: 'reponseEfforts', label: '20. Réponse à l’hésitation sur les efforts', type: 'textarea' },
+      { key: 'prochaineEtape', label: '21. Prochaine étape pour le prospect', type: 'textarea' },
+      { key: 'risques', label: '22. Risques (marge, capacité, chasseurs d’aubaines, autres)', type: 'repeatable' },
+      { key: 'statutOffre', label: '23. Statut de l’offre', type: 'select', options: ['Brouillon', 'À valider', 'Validée'] },
+      { key: 'garanties', label: 'Garanties (GA-001)', type: 'components', component: { prefix: 'GA' } },
+      { key: 'bonus', label: 'Bonus (BO-001)', type: 'components', component: { prefix: 'BO' } },
+      { key: 'leadMagnets', label: 'Lead magnets (LM-001)', type: 'components', component: { prefix: 'LM' } },
+      { key: 'raretes', label: 'Rareté (RA-001)', type: 'components', component: { prefix: 'RA' } },
+      { key: 'urgences', label: 'Urgence (UR-001)', type: 'components', component: { prefix: 'UR' } },
+      { key: 'composantsRecommandes', label: 'Composants recommandés (2-3 max) et pourquoi', type: 'textarea' },
+      { key: 'variantes', label: 'Variantes (VA-001) — 3 au départ, 1 élément changé par variante', type: 'variants' },
+      { key: 'messageGlobalParLangue', label: 'Message global (MG-001) — base pour Rédactions, ≤200 mots', type: 'localized' },
+      { key: 'pubsCitees', label: 'Publicités citées [PUB-xx]', type: 'list', placeholder: 'PUB-001, PUB-002' },
+      { key: 'questionsEntreprise', label: 'Questions à poser à l’entreprise', type: 'repeatable' },
+      { key: 'controleFinal', label: 'Contrôle final (8 questions : OUI / NON / À CONFIRMER)', type: 'repeatable', placeholder: '1. OUI — L’offre règle-t-elle le problème de l’avatar ?' },
+      { key: 'avertissementConfiance', label: 'Avertissement confiance / prudence', type: 'text', placeholder: '[À TESTER AVEC PRUDENCE] si confiance Faible' },
+      { key: 'sourceDonneesVersion', label: 'Version des données d’entrée', type: 'text', placeholder: 'Signature SV/AV + date' },
+      { key: 'contexteSupplementaire', label: 'Contexte supplémentaire', type: 'textarea', placeholder: 'Hypothèses, éléments [À CONFIRMER], notes' },
+      { key: 'contextePdf', label: 'Contexte supplémentaire — document PDF', type: 'file' },
     ],
     aiSpec:
-      'UNE offre PAR fiche avatar ciblée (autant d’offres que d’avatars, dans le même ordre) ; ' +
-      'avatarCible = identifiant stable de la fiche ("AV-01", "AV-02"… ; par défaut aligné sur le numéro de l’offre : O-01 → AV-01). ' +
-      'Champs : avatarCible (obligatoire), promesseDelai, promesseResultat, promesseBudget, promesseEfforts, ' +
-      'garantie (tableau de chaînes : « Si tu n’obtiens pas [promesse] [dans tel délai], on [conséquence] si [condition] »), ' +
-      'bonus (tableau : « [Nom avec un bénéfice] (valeur de X $): [ce que c’est] + [l’hésitation qu’il règle] + [condition] »), ' +
-      'leadMagnet (tableau), rarete, urgence (« [Ce qu’il obtient] si tu [action] avant le [date précise] »), ' +
-      'messageGlobal (obligatoire), variantesMessage (tableau d’angles courts avec des éléments ciblés de la fiche). ' +
-      'Dérive chaque promesse des hésitations réelles de la fiche avatar (hesitationDelai, hesitationResultat, hesitationBudget, hesitationEfforts) et de sa situation désirée. ' +
-      'Ne remplis QUE les composants pertinents pour cet avatar : laisse VIDES les champs et tableaux non pertinents. ' +
-      'Aucun élément non pertinent, aucune promesse inventée qui contredit le service ou les faits connus.',
+      'RÔLE : Architecte des offres. UNE offre par problème et segment : deux avatars identiques dans deux langues partagent LA MÊME offre (avatarsCibles = ["AV-01","AV-03"], langues = "Les deux"), avec des textes propres à chaque langue dans textesParLangue et messageGlobalParLangue. ' +
+      'Utilise en priorité les champs AV : problème (5), mots pour mots (6,13,15), conscience (10), préjugés (18), hésitations (19-22), déclencheur (25), solutions essayées/refus/convaincre (26-28), confiance (32). ' +
+      'Si confiance = « Faible », avertissement obligatoire + [À TESTER AVEC PRUDENCE] dans avertissementConfiance. ' +
+      'Étiquettes : [CONFIRMÉ] fourni/validé par l’entreprise ; [PROPOSITION] idée de l’agent ; [À CONFIRMER] info manquante ; [PUB-xx] observé dans une pub enregistrée. ' +
+      'Par défaut : mécanisme d’attraction « Douleur / solution ». Adapte au niveau de conscience : inconscient/conscient du problème → éducation, diagnostic, étape facile ; conscient de la solution → comparaison, preuves, différence ; prêt à acheter → prix, disponibilité, garantie, rendez-vous. ' +
+      'textesParLangue et messageGlobalParLangue : objet { "Français": {"nomOffre":[3 propositions],"promessePrincipale":"...","messageGlobal":"..."}, "Anglais": {...} }. ' +
+      'Message global (MG-001) : base commune pour Rédactions, PAS l’annonce finale ; ordre : accroche (le problème), conséquence, promesse et solution, différence, bénéfices, preuves [CONFIRMÉ], CTA et suite ; 200 mots MAX ; mots de l’avatar ; un avis client n’est jamais un témoignage de l’entreprise. ' +
+      'variantes : tableau d’objets {"code":"VA-001","langue":"Français","elementTeste":"Accroche|Promesse|Garantie|Bonus|Lead magnet|Incitatif|Preuve|Appel à l’action","angle":"Douleur|Résultat|Budget|Délai|Efforts|Différenciation|Preuve sociale","versionTemoins":"...","nouvelleVersion":"...","texteComplet":"...","hypothese":"Nous pensons que... parce que..."} ; 3 variantes au départ, CHACUNE ne change QU’UN seul élément du témoin, sur un élément/angle pas encore testé. ' +
+      'composants (garanties GA / bonus BO / leadMagnets LM / raretes RA / urgences UR) : tableaux d’objets {"code":"GA-001","hesitation":"Délai|Résultat|Budget|Efforts|Déclencheur|Aucune","label":"[PROPOSITION]|[CONFIRMÉ]|[À CONFIRMER]|[PUB-xx]","texte":"..."}. ' +
+      'Formats : GA « Si vous n’obtenez pas [promesse mesurable] [dans tel délai], nous [conséquence], si [condition] » (toujours [PROPOSITION], indiquer le coût possible) ; BO « [Nom avec bénéfice] (valeur de X $) : [description] + [hésitation résolue] + [condition] » (valeur uniquement si prix réellement pratiqué) ; LM [Guide|Checklist|Diagnostic|Calculateur|Modèle|Consultation|Autre] : contenu, bénéfice, lien problème, étape suivante ; RA « Seulement [nombre] [places/bonus] [période] [personnes], parce que [raison réelle] » ; UR « [Ce qu’il obtient] s’il [action] avant le [date précise] » (pas de compte à rebours). ' +
+      'Recommande 2 ou 3 composants MAXIMUM par offre et explique dans composantsRecommandes. Laisse VIDES les composants non pertinents ou sans condition réelle. ' +
+      'RÈGLES ABSOLUES : n’invente ni prix, ni résultat, ni témoignage, ni capacité, ni condition ; « peut aider à » ne devient jamais « garantit » ; n’affirme pas que le lecteur a un problème de santé, d’argent ou une caractéristique personnelle ; pour santé, finance, emploi, logement ou juridique, signale une vérification des règles locales ; aucune publication sans validation humaine. ' +
+      'Contrôle final : 8 entrées « N. OUI|NON|À CONFIRMER — <question> » dans controleFinal ; un NON ou À CONFIRMER aux questions 1, 2, 5, 6 ou 7 empêche le statut « Validée » (mettre « À valider » dans statutOffre). ' +
+      'Ne produis PAS de colonne "stableId" ni "contextePdf". Info introuvable = [À CONFIRMER].',
   },
   captures: {
     prefix: 'CAP',
@@ -208,12 +223,16 @@ export function isFieldVisible(field: ElementField, data: Record<string, unknown
 
 export type ElementData = Record<string, unknown>;
 
+export type HumanModifiedFields = Record<string, true>;
+
 export type StructuredElement = {
   id: string;
   stableId: string;
   order: number;
   data: ElementData;
   previousData: ElementData | null;
+  proposedData?: ElementData | null;
+  humanModified?: HumanModifiedFields; // champs modifiés à la main : jamais écrasés par une nouvelle étude
   status: string; // A_VALIDER | VALIDATED
   source: string; // agent | human | regenerate
 };
@@ -234,6 +253,8 @@ function toElement(row: {
   order: number;
   data: string;
   previousData: string | null;
+  proposedData?: string | null;
+  humanModified?: string | null;
   status: string;
   source: string;
 }): StructuredElement {
@@ -243,6 +264,8 @@ function toElement(row: {
     order: row.order,
     data: parseData(row.data),
     previousData: row.previousData ? parseData(row.previousData) : null,
+    proposedData: row.proposedData ? parseData(row.proposedData) : null,
+    humanModified: row.humanModified ? (parseData(row.humanModified) as HumanModifiedFields) : {},
     status: row.status,
     source: row.source,
   };
@@ -303,13 +326,51 @@ export async function applyProfileDefaults(
  * Nettoyage serveur des données d'un élément : seuls les champs autorisés et
  * visibles sont conservés, valeurs non vides. Partagé par les routes POST/PATCH.
  */
+function normalizeObjectValue(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const clean = Array.isArray(v)
+      ? v.map((x) => String(x ?? '').trim()).filter(Boolean)
+      : String(v ?? '').trim();
+    if ((Array.isArray(clean) && clean.length) || (typeof clean === 'string' && clean)) out[k] = clean;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function normalizeObjectList(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (item && typeof item === 'object' && !Array.isArray(item)
+      ? normalizeObjectValue(item)
+      : item !== undefined && item !== null && String(item).trim()
+        ? { texte: String(item).trim() }
+        : null))
+    .filter((v): v is Record<string, unknown> => !!v && Object.keys(v).length > 0);
+}
+
 export function cleanElementData(stepKey: ElementStepKey, raw: Record<string, unknown>): ElementData {
   const cfg = ELEMENT_CONFIGS[stepKey];
   const cleaned: ElementData = {};
   for (const f of cfg.fields) {
     const value = raw[f.key];
     if (value === undefined || value === null || value === '') continue;
-    if (f.type === 'list' || f.type === 'repeatable') {
+    if (f.type === 'localized') {
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const out: Record<string, unknown> = {};
+        for (const [lang, v] of Object.entries(value as Record<string, unknown>)) {
+          const inner = normalizeObjectValue(v);
+          if (inner) out[lang] = inner;
+          else if (String(v ?? '').trim()) out[lang] = String(v).trim();
+        }
+        if (Object.keys(out).length) cleaned[f.key] = out;
+      } else if (typeof value === 'string' && value.trim()) {
+        cleaned[f.key] = value.trim();
+      }
+    } else if (f.type === 'components' || f.type === 'variants') {
+      const list = normalizeObjectList(value);
+      if (list.length) cleaned[f.key] = list;
+    } else if (f.type === 'list' || f.type === 'repeatable') {
       const arr = Array.isArray(value)
         ? value
         : String(value).split(f.type === 'repeatable' ? /\r?\n|\|\|/ : /[,;]+/);
@@ -325,9 +386,23 @@ export function cleanElementData(stepKey: ElementStepKey, raw: Record<string, un
   return cleaned;
 }
 
+/** Champs modifiés par l'humain (comparaison JSON) — protégés d'une nouvelle étude IA. */
+export function diffHumanModifiedFields(
+  stepKey: ElementStepKey,
+  before: ElementData,
+  after: ElementData,
+): HumanModifiedFields {
+  const out: HumanModifiedFields = {};
+  for (const f of ELEMENT_CONFIGS[stepKey].fields) {
+    if (f.type === 'file') continue;
+    if (JSON.stringify(before[f.key]) !== JSON.stringify(after[f.key])) out[f.key] = true;
+  }
+  return out;
+}
+
 /**
- * Défauts serveur des offres (O) : « Avatar ciblé » aligné sur le numéro de
- * l'élément (O-03 → AV-03), recadré au nombre de fiches avatars existantes.
+ * Défauts serveur des offres (O) : numéro OF-001, avatars cibles, langue,
+ * mécanisme d'attraction par défaut « Douleur / solution », etc.
  */
 export async function applyOffresDefaults(
   requestId: string,
@@ -335,13 +410,44 @@ export async function applyOffresDefaults(
   data: ElementData,
 ): Promise<ElementData> {
   const out: ElementData = { ...data };
-  if (!out.avatarCible) {
+  const n = parseInt(stableId.replace(/^O-/, ''), 10) || 1;
+  if (!out.numeroOffre) out.numeroOffre = `OF-${String(n).padStart(3, '0')}`;
+  if (!out.avatarsCibles) {
     const avatars = await listElements(requestId, 'profile');
-    const n = parseInt(stableId.replace(/^O-/, ''), 10) || 1;
     const idx = Math.max(1, Math.min(n, Math.max(avatars.length, 1)));
-    out.avatarCible = `AV-${String(idx).padStart(2, '0')}`;
+    out.avatarsCibles = [`AV-${String(idx).padStart(2, '0')}`];
   }
+  if (!out.langues) out.langues = 'Français';
+  if (!out.mecanismeAttraction) out.mecanismeAttraction = 'Douleur / solution';
+  if (!out.mecanismeActivation) out.mecanismeActivation = 'Aucun';
+  if (!out.statutOffre) out.statutOffre = 'À valider';
   return out;
+}
+
+function renderFieldValue(value: unknown, type: ElementField['type']): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (Array.isArray(value)) {
+    if (!value.length) return null;
+    if (type === 'repeatable' || type === 'components' || type === 'variants') {
+      return `\n${value.map((v) => {
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+          return `  - ${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(' ; ') : String(x ?? '')}`).join(' | ')}`;
+        }
+        return `  - ${String(v)}`;
+      }).join('\n')}`;
+    }
+    return value.join(', ');
+  }
+  if (value && typeof value === 'object') {
+    const parts = Object.entries(value as Record<string, unknown>).map(([lang, v]) => {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        return `${lang} : ${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k} = ${Array.isArray(x) ? x.join(' ; ') : String(x ?? '')}`).join(' | ')}`;
+      }
+      return `${lang} : ${String(v ?? '')}`;
+    });
+    return parts.length ? `\n${parts.map((p) => `  - ${p}`).join('\n')}` : null;
+  }
+  return String(value);
 }
 
 /** Rend le Markdown de l'étape à partir de ses éléments (source de vérité : les éléments). */
@@ -353,14 +459,8 @@ export function renderElementsMarkdown(stepKey: ElementStepKey, elements: Struct
     lines.push(`## ${el.stableId} — ${elementTitle(el)}`, '');
     for (const f of cfg.fields) {
       if (!isFieldVisible(f, el.data)) continue;
-      const value = el.data[f.key];
-      if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) continue;
-      const text = Array.isArray(value)
-        ? f.type === 'repeatable'
-          ? `\n${value.map((v) => `  - ${v}`).join('\n')}`
-          : value.join(', ')
-        : String(value);
-      lines.push(`- **${f.label}** : ${text}`);
+      const text = renderFieldValue(el.data[f.key], f.type);
+      if (text) lines.push(`- **${f.label}** : ${text}`);
     }
     if (el.status !== 'VALIDATED') lines.push('- **Statut** : À valider');
     lines.push('');
@@ -370,10 +470,20 @@ export function renderElementsMarkdown(stepKey: ElementStepKey, elements: Struct
 }
 
 export function elementTitle(el: StructuredElement): string {
+  const d = el.data;
+  const localized = d.textesParLangue && typeof d.textesParLangue === 'object' && !Array.isArray(d.textesParLangue)
+    ? (d.textesParLangue as Record<string, unknown>)
+    : null;
+  const firstLocalized = localized ? (localized.Français || localized.Anglais || Object.values(localized)[0]) : null;
+  const fromLocalized = firstLocalized && typeof firstLocalized === 'object' && !Array.isArray(firstLocalized)
+    ? (firstLocalized as Record<string, unknown>).nomOffre
+    : null;
   const candidate =
-    el.data.messageGlobal || el.data.nom || el.data.titre || el.data.probleme || el.data.headlineOptin || el.data.statement || el.data.label || el.data.title ||
-    (el.data.offreCible ? `Capture ${el.data.offreCible}` : '') ||
-    (el.data.avatarCible ? `Offre pour ${el.data.avatarCible}` : '');
+    (Array.isArray(fromLocalized) ? fromLocalized[0] : fromLocalized) ||
+    d.numeroOffre || d.messageGlobal || d.nom || d.titre || d.probleme || d.headlineOptin || d.statement || d.label || d.title ||
+    (el.stableId.startsWith('O-') && Array.isArray(d.avatarsCibles) ? `Offre pour ${(d.avatarsCibles as string[]).join(', ')}` : '') ||
+    (d.offreCible ? `Capture ${d.offreCible}` : '') ||
+    (d.avatarCible ? `Offre pour ${d.avatarCible}` : '');
   return typeof candidate === 'string' && candidate.trim()
     ? candidate.trim().replace(/\s+/g, ' ').slice(0, 90)
     : el.stableId;
@@ -396,8 +506,23 @@ export function normalizeElements(
     for (const f of cfg.fields) {
       if (f.type === 'file') continue; // documents téléversés : jamais générés par l'IA
       const value = item[f.key];
-      if (value === undefined || value === null) continue;
-      if (f.type === 'list' || f.type === 'repeatable') {
+      if (value === undefined || value === null || value === '') continue;
+      if (f.type === 'localized') {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          const out: Record<string, unknown> = {};
+          for (const [lang, v] of Object.entries(value as Record<string, unknown>)) {
+            const inner = normalizeObjectValue(v);
+            if (inner) out[lang] = inner;
+            else if (String(v ?? '').trim()) out[lang] = String(v).trim();
+          }
+          if (Object.keys(out).length) data[f.key] = out;
+        } else if (typeof value === 'string' && String(value).trim()) {
+          data[f.key] = String(value).trim();
+        }
+      } else if (f.type === 'components' || f.type === 'variants') {
+        const list = normalizeObjectList(value);
+        if (list.length) data[f.key] = list;
+      } else if (f.type === 'list' || f.type === 'repeatable') {
         const list = Array.isArray(value)
           ? value.map((v) => String(v).trim()).filter(Boolean)
           : String(value).split(f.type === 'repeatable' ? /\r?\n|\|\|/ : /[,;]+/).map((v) => v.trim()).filter(Boolean);
@@ -413,9 +538,9 @@ export function normalizeElements(
     if (stepKey === 'captures' && !data.offreCible) {
       data.offreCible = stableId.replace(/^CAP-/, 'O-');
     }
-    // Offres : « Avatar ciblé » = entrée par défaut du numéro de l'élément (O-03 → AV-03).
-    if (stepKey === 'offres' && !data.avatarCible) {
-      data.avatarCible = stableId.replace(/^O-/, 'AV-');
+    // Offres : fallback de traçabilité si l'IA n'a pas fourni les avatars.
+    if (stepKey === 'offres' && !data.avatarsCibles && !data.avatarCible) {
+      data.avatarsCibles = [`AV-${stableId.replace(/^O-/, '')}`];
     }
     return {
       id: `gen-${index}`,
@@ -508,11 +633,11 @@ RÉPONSE OBLIGATOIRE — réponds UNIQUEMENT avec un objet JSON valide (sans tex
 Spécification des éléments (${cfg.plural}):
 ${cfg.aiSpec}
 
-Champs autorisés par élément : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key + (f.type === 'repeatable' ? ' (tableau de chaînes)' : '')).join(', ')}.
+Champs autorisés par élément : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key + (['repeatable', 'list'].includes(f.type) ? ' (tableau)' : ['localized', 'components', 'variants'].includes(f.type) ? ' (objet / tableau d’objets selon la spec)' : '')).join(', ')}.
 Ne produis PAS de champ "content" ni de "stableId" : les IDs et le rendu sont générés côté serveur.
 Contraintes de contenu : ${
     stepKey === 'offres'
-      ? 'écris chaque offre dans la langue de l’avatar ciblé (Français ou Anglais),'
+      ? 'une offre par problème et segment, textes propres à chaque langue, aucune invention de prix/résultat/témoignage/capacité/condition,'
       : 'écris en français,'
   } sois concret et spécifique au client, aucune banalité.`;
 
@@ -525,13 +650,13 @@ Contraintes de contenu : ${
   let apiError: string | undefined;
   let raw = '';
   try {
-    raw = await callClaude(prompt, 12000);
+    raw = await callClaude(prompt, stepKey === 'offres' ? 16000 : 12000);
     parsed = extractElementsList(raw);
     if (!parsed) {
       // Retry : rappel strict du format attendu.
       raw = await callClaude(
         `${prompt}\n\nIMPORTANT: ta réponse précédente n'était pas au format attendu. Réponds EXACTEMENT avec {"elements":[{...}]} — un objet JSON unique, aucun autre texte, aucun Markdown.`,
-        12000,
+        stepKey === 'offres' ? 16000 : 12000,
       );
       parsed = extractElementsList(raw);
     }
@@ -604,11 +729,11 @@ ${siblings
 RÉPONSE OBLIGATOIRE — UNIQUEMENT un objet JSON valide:
 {"data":{...}}
 Champs autorisés : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key).join(', ')}.
-${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette fiche dans LA LANGUE de l'élément (« ${String(parseData(element.data).langue || 'Français')} »), en respectant les étiquettes de preuve [CITATION P-xx] / [TRADUCTION P-xx] / [RÉSUMÉ P-xx] / [HYPOTHÈSE] et en ne changeant ni le problème permanent, ni l'événement déclencheur, ni la langue.` : stepKey === 'offres' ? `Spec de l'offre : ${cfg.aiSpec}\nÉcris dans la langue de l'avatar ciblé, sans inventer de promesse.` : 'Écris en français, concret et spécifique au client.'}`;
+${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette fiche dans LA LANGUE de l'élément (« ${String(parseData(element.data).langue || 'Français')} »), en respectant les étiquettes de preuve [CITATION P-xx] / [TRADUCTION P-xx] / [RÉSUMÉ P-xx] / [HYPOTHÈSE] et en ne changeant ni le problème permanent, ni l'événement déclencheur, ni la langue.` : stepKey === 'offres' ? `Spec de l'offre : ${cfg.aiSpec}\nÉcris une offre par problème et segment, avec textes propres à chaque langue, sans inventer de prix, résultat, témoignage, capacité ou condition. Respecte les champs modifiés par l'humain indiqués ci-dessus : ne les écrase pas.` : 'Écris en français, concret et spécifique au client.'}`;
 
   let data: ElementData;
   try {
-    const raw = await callClaude(prompt, stepKey === 'profile' ? 10000 : 4000);
+    const raw = await callClaude(prompt, stepKey === 'profile' ? 10000 : stepKey === 'offres' ? 12000 : 4000);
     const json = extractJson<{ data?: unknown } | RawElement>(raw);
     const source = (json && typeof json === 'object' && 'data' in (json as any) && (json as any).data && typeof (json as any).data === 'object'
       ? (json as any).data
@@ -625,11 +750,28 @@ ${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette
     return { element: null, error: `Régénération impossible : ${error?.message || 'erreur IA'}` };
   }
 
+  // Champs modifiés par l'humain : conservés tels quels ; la proposition IA est
+  // enregistrée séparément dans proposedData pour comparaison côte à côte.
+  const modified = element.humanModified ? (parseData(element.humanModified) as HumanModifiedFields) : {};
+  const protectedKeys = Object.keys(modified).filter((k) => k !== 'contextePdf' && modified[k]);
+  const dataBefore = parseData(element.data);
+  const merged: ElementData = { ...data };
+  const conflictingProposal: ElementData = {};
+  for (const key of protectedKeys) {
+    if (dataBefore[key] !== undefined) {
+      merged[key] = dataBefore[key];
+      if (JSON.stringify(data[key]) !== JSON.stringify(dataBefore[key])) {
+        conflictingProposal[key] = data[key];
+      }
+    }
+  }
+
   const updated = await prisma.workflowElement.update({
     where: { id: element.id },
     data: {
-      data: JSON.stringify(data),
+      data: JSON.stringify(merged),
       previousData: element.data, // l'entrée précédente reste consultable
+      proposedData: Object.keys(conflictingProposal).length ? JSON.stringify(conflictingProposal) : null,
       status: 'A_VALIDER',
       source: 'regenerate',
     },
@@ -709,6 +851,7 @@ export async function syncStepContentFromElements(
   stepKey: ElementStepKey,
   source: 'manual' | 'agent' | 'auto' = 'manual',
   createdById?: string,
+  options?: { content?: string; studyJson?: string },
 ): Promise<{ content: string; invalidated: { stepKey: string; title: string; stepOrder: number }[] }> {
   const elements = await listElements(requestId, stepKey);
   // Instantané des éléments (source de vérité) pour une restauration fidèle.
@@ -720,6 +863,8 @@ export async function syncStepContentFromElements(
       status: el.status,
       source: el.source,
       previousData: el.previousData,
+      proposedData: el.proposedData,
+      humanModified: el.humanModified,
     })),
   );
 
@@ -727,22 +872,36 @@ export async function syncStepContentFromElements(
     where: { requestId_stepKey: { requestId, stepKey } },
   });
 
-  // « profile » : le contenu reste le document d'étude de marché éditable —
-  // il n'est PAS dérivé des fiches avatars (contrairement aux étapes structurées).
-  const deriveContent = stepKey !== 'profile';
-  const content = deriveContent ? renderElementsMarkdown(stepKey, elements) : step?.content || '';
+  // « profile » et « offres » : le contenu inclut l'étude (marché / concurrentielle)
+  // et n'est PAS uniquement dérivé des éléments (sauf surcharge explicite).
+  const deriveContent = stepKey !== 'profile' && stepKey !== 'offres';
+  let studyJson = options?.studyJson;
+  let content = options?.content;
+  if (content === undefined && stepKey === 'offres') {
+    try {
+      const { loadOfferStudy } = await import('@/lib/offer-study');
+      const { renderOffresDocument } = await import('@/lib/offer-document');
+      const { state } = await loadOfferStudy(requestId);
+      studyJson = JSON.stringify(state);
+      content = renderOffresDocument(state, elements);
+    } catch {
+      content = step?.content || renderElementsMarkdown('offres', elements);
+    }
+  } else if (content === undefined) {
+    content = deriveContent ? renderElementsMarkdown(stepKey, elements) : step?.content || '';
+  }
 
   let invalidated: { stepKey: string; title: string; stepOrder: number }[] = [];
   if (step) {
     const updated = await prisma.workflowStep.update({
       where: { id: step.id },
       data: {
-        ...(deriveContent ? { content } : {}),
+        ...(options?.content || deriveContent ? { content } : {}),
         elementsJson,
         ...(step.status === 'PENDING' ? { status: 'GENERATED' } : {}),
       },
     });
-    await createStepVersion(requestId, stepKey, updated, source, createdById);
+    await createStepVersion(requestId, stepKey, { ...updated, studyJson }, source, createdById);
     // Une étape validée dont les éléments changent invalide la suite.
     if (step.status === 'VALIDATED') {
       invalidated = await cascadeInvalidation(requestId, step.stepOrder);

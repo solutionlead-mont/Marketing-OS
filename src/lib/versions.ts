@@ -7,6 +7,7 @@ export type StepSnapshot = {
   content: string | null;
   imagesJson: string | null;
   elementsJson: string | null;
+  studyJson?: string | null;
   humanNotes: string | null;
 };
 
@@ -31,6 +32,7 @@ export async function createStepVersion(
     last.content === step.content &&
     last.imagesJson === step.imagesJson &&
     last.elementsJson === step.elementsJson &&
+    (last as any).studyJson === (step.studyJson ?? null) &&
     last.humanNotes === step.humanNotes;
   if (unchanged) return null;
 
@@ -42,6 +44,7 @@ export async function createStepVersion(
       content: step.content,
       imagesJson: step.imagesJson,
       elementsJson: step.elementsJson,
+      studyJson: step.studyJson ?? null,
       humanNotes: step.humanNotes,
       source,
       createdById,
@@ -112,6 +115,8 @@ export async function restoreStepVersion(
             order: typeof e.order === 'number' ? e.order : i,
             data: JSON.stringify(e.data),
             previousData: e.previousData ? JSON.stringify(e.previousData) : null,
+            proposedData: e.proposedData ? JSON.stringify(e.proposedData) : null,
+            humanModified: e.humanModified ? JSON.stringify(e.humanModified) : null,
             status: e.status === 'VALIDATED' ? 'VALIDATED' : 'A_VALIDER',
             source: String(e.source || 'agent'),
           })),
@@ -123,11 +128,51 @@ export async function restoreStepVersion(
     }
   }
 
+  // Étude concurrentielle restaurée (étape Offres) : source de vérité pour le plan,
+  // les PUB-xx, les conclusions, le contrôle final et les livrables.
+  let studyJson: string | null = (version as any).studyJson ?? null;
+  if (stepKey === 'offres' && studyJson) {
+    try {
+      const s = JSON.parse(studyJson);
+      await prisma.offerStudyState.upsert({
+        where: { requestId },
+        create: {
+          requestId,
+          ton: s.ton === 'Tutoiement' ? 'Tutoiement' : 'Vouvoiement',
+          inputSignature: String(s.inputSignature || ''),
+          planJson: JSON.stringify(s.plan || []),
+          adsJson: JSON.stringify(s.ads || []),
+          conclusionsJson: JSON.stringify(s.conclusions || null),
+          questionsJson: JSON.stringify(s.questions || []),
+          controleJson: JSON.stringify(s.controleFinal || {}),
+          recommandationJson: JSON.stringify(s.recommandation || {}),
+          avertissementsJson: JSON.stringify(s.avertissements || []),
+          studyStatus: String(s.studyStatus || 'NON_REALISEE'),
+        },
+        update: {
+          ton: s.ton === 'Tutoiement' ? 'Tutoiement' : 'Vouvoiement',
+          inputSignature: String(s.inputSignature || ''),
+          planJson: JSON.stringify(s.plan || []),
+          adsJson: JSON.stringify(s.ads || []),
+          conclusionsJson: JSON.stringify(s.conclusions || null),
+          questionsJson: JSON.stringify(s.questions || []),
+          controleJson: JSON.stringify(s.controleFinal || {}),
+          recommandationJson: JSON.stringify(s.recommandation || {}),
+          avertissementsJson: JSON.stringify(s.avertissements || []),
+          studyStatus: String(s.studyStatus || 'NON_REALISEE'),
+        },
+      });
+    } catch {
+      studyJson = null;
+    }
+  }
+
   // Éléments restaurés : le contenu est re-dérivé des éléments (cohérence garantie,
-  // même si la version provient d'une sauvegarde manuelle au contenu obsolèle).
-  // Exception « profile » : le contenu reste le document d'étude de marché de la version.
+  // même si la version provient d'une sauvegarde manuelle au contenu obsolète).
+  // Exceptions « profile » et « offres » : le contenu de la version inclut l'étude
+  // (marché / concurrentielle) et reste la référence.
   let content = version.content;
-  if (elementsRestored && stepKey !== 'profile') {
+  if (elementsRestored && stepKey !== 'profile' && stepKey !== 'offres') {
     try {
       const els = await listElements(requestId, stepKey as StructuredStepKey);
       if (els.length) content = renderElementsMarkdown(stepKey as StructuredStepKey, els);
@@ -153,6 +198,7 @@ export async function restoreStepVersion(
       content: updated.content,
       imagesJson: updated.imagesJson,
       elementsJson: updated.elementsJson,
+      studyJson,
       humanNotes: updated.humanNotes,
     },
     'restore',

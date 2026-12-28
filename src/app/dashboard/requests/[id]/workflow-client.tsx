@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { WORKFLOW_STEPS } from '@/lib/workflow';
 import { SERVICE_TYPES, companyLanguageLabel, labelOf } from '@/lib/constants';
 import ElementsPanel from './elements-panel';
+import OffresStudyPanel from './offres-study-panel';
 
 const STRUCTURED_STEP_KEYS = ['offres', 'captures', 'redactions'];
 
@@ -259,6 +260,18 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     setDraftContent(step?.content || '');
     setDraftNotes(step?.humanNotes || '');
   }, []);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  /** Rafraîchit le document de l'étape OFFRES après une action du panneau d'étude. */
+  const refreshAfterOffresStudy = useCallback(async () => {
+    const res = await fetch(`/api/requests/${id}/workflow`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !mountedRef.current) return;
+    const list: Step[] = data.steps || [];
+    setSteps(list);
+    const step = list[selectedRef.current];
+    if (step?.stepKey === 'offres') syncDraft(step);
+  }, [id, syncDraft]);
 
   const load = useCallback(async (opts?: { selectIndex?: number }) => {
     if (!id) return;
@@ -375,12 +388,12 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
   }, [id, selected, syncDraft]);
 
   // Auto-generate when a pending unlocked step is selected.
-  // Exception : l'étape « Services & avatars » ne se déclenche qu'au clic sur
-  // le bouton « Démarrer une étude de marché ».
+  // Exceptions : « Services & avatars » se déclenche au bouton « Démarrer une étude »,
+  // « Offres » est pilotée par son panneau d'étude concurrentielle (première ouverture).
   useEffect(() => {
     if (loading || busy || !current) return;
     if (current.status !== 'PENDING') return;
-    if (current.stepKey === 'profile') return;
+    if (current.stepKey === 'profile' || current.stepKey === 'offres') return;
     if (locked) return;
     const key = `${current.stepKey}:${current.status}`;
     if (autoKeyRef.current === key) return;
@@ -798,6 +811,13 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
 
           <div className="mt-6 grid grid-cols-1 xl:grid-cols-[1.1fr_0.9fr] gap-6">
             <div className="space-y-4">
+              {current?.stepKey === 'offres' && !locked && (
+                <OffresStudyPanel
+                  requestId={id}
+                  locked={locked || busy !== null}
+                  onChanged={refreshAfterOffresStudy}
+                />
+              )}
               {isStructured && current && (
                 <ElementsPanel
                   requestId={id}
@@ -806,14 +826,14 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   onChanged={(inv) => void handleElementsChanged(inv)}
                   title={
                     current.stepKey === 'offres'
-                      ? 'Offres par avatar (O-xx)'
+                      ? 'Fiches Offres (OF-001…) + composants + messages & variantes'
                       : current.stepKey === 'captures'
                         ? 'Architectures de capture (CAP-xx)'
                         : 'Publicités (AD-xx)'
                   }
                   subtitle={
                     current.stepKey === 'offres'
-                      ? 'Une offre par fiche avatar ciblée (AV-xx), dérivée de ses hésitations. Chaque offre a un ID stable (O-01, O-02…) et peut être supprimée. Laissez vides les composants non pertinents.'
+                      ? 'Une offre par problème et segment (IDs stables O-xx conservés pour la traçabilité). Composants GA/BO/LM/RA/UR, Message global MG-001 et Variantes VA-001 : laissez vides les éléments non pertinents. Les champs modifiés à la main ne sont jamais écrasés.'
                       : undefined
                   }
                 />

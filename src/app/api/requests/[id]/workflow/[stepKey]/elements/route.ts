@@ -69,6 +69,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       stableId,
       order: existing.length,
       data: JSON.stringify(cleaned),
+      humanModified: JSON.stringify(
+        Object.fromEntries(Object.keys(cleaned).filter((k) => k !== 'contextePdf').map((k) => [k, true])),
+      ),
       status: 'VALIDATED', // édition humaine → Validé par défaut
       source: 'human',
     },

@@ -5,9 +5,12 @@ import {
   applyOffresDefaults,
   applyProfileDefaults,
   cleanElementData,
+  diffHumanModifiedFields,
   hasElements,
   syncStepContentFromElements,
 } from '@/lib/elements';
+import { loadOfferStudy } from '@/lib/offer-study';
+import { offreControleValide } from '@/lib/offer-document';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string; elementId: string }> };
 
@@ -45,11 +48,29 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   }
   if (!Object.keys(cleaned).length) return NextResponse.json({ error: 'Élément vide' }, { status: 400 });
 
+  // Une offre ne peut passer « Validée » que si le contrôle final bloque tout
+  // NON / À CONFIRMER aux questions 1, 2, 5, 6 et 7.
+  if (stepKey === 'offres' && cleaned.statutOffre === 'Validée') {
+    const { state } = await loadOfferStudy(id);
+    if (!offreControleValide(state.controleFinal)) {
+      return NextResponse.json(
+        { error: 'Statut « Validée » impossible : répondez OUI aux questions 1, 2, 5, 6 et 7 du contrôle final.' },
+        { status: 400 },
+      );
+    }
+  }
+
+  const before = element.data ? JSON.parse(element.data) : {};
+  const previousModified = element.humanModified ? JSON.parse(element.humanModified) : {};
+  const modified = { ...previousModified, ...diffHumanModifiedFields(stepKey, before, cleaned) };
+
   const updated = await prisma.workflowElement.update({
     where: { id: element.id },
     data: {
       data: JSON.stringify(cleaned),
       previousData: element.data, // l'entrée actuelle est conservée
+      proposedData: null, // l'humain a tranché : la proposition IA n'est plus en attente
+      humanModified: JSON.stringify(modified),
       status: 'VALIDATED', // édition humaine → Validé par défaut
       source: 'human',
     },
@@ -63,6 +84,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       order: updated.order,
       data: cleaned,
       previousData: element.data ? JSON.parse(element.data) : null,
+      proposedData: null,
+      humanModified: modified,
       status: updated.status,
       source: updated.source,
     },
