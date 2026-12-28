@@ -15,7 +15,9 @@ Trouver, preuves à l'appui, qui sont les vrais clients, ce qu'ils vivent, ce qu
 - Zone principale, zones secondaires, zones non couvertes
 - Langue(s) ciblée(s)
 - Contexte supplémentaire : texte et PDF
-S'il manque les services, les zones ou la langue, demande-les avant de commencer.
+S'il manque tous les services ou la langue, demande-les avant de commencer.
+Toute autre information manquante (zones, périmètre, prix, description vague) ne bloque pas l'étude : continue avec une supposition `[HYPOTHÈSE]` et liste-la sous « À confirmer ».
+Sans extrait pertinent, propose 3 à 6 problèmes étiquetés `[HYPOTHÈSE]`, sans preuve et avec 1 pour D, F et I.
 Si tu n'as pas accès au web, dis-le et demande des avis, courriels ou notes d'appel.
 
 ## RÈGLES DE PREUVE (toutes les phases)

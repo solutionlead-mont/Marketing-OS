@@ -135,11 +135,23 @@ function truncate(value: string, max: number) {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
-export async function callClaude(prompt: string, maxTokens = 3000) {
+export type ClaudeImage = { mediaType: 'image/png' | 'image/jpeg' | 'image/webp'; data: string };
+
+export async function callClaude(prompt: string, maxTokens = 3000, images: ClaudeImage[] = []) {
   const key = process.env.CLAUDE_API_KEY;
   if (!key) throw new Error('CLAUDE_API_KEY manquante');
 
   const model = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
+  // Images jointes (captures de publicités) : placées avant le texte.
+  const content = images.length
+    ? [
+        ...images.flatMap((img, i) => [
+          { type: 'text', text: `Capture ${i + 1} :` },
+          { type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } },
+        ]),
+        { type: 'text', text: prompt },
+      ]
+    : prompt;
   // Le réseau peut couper une requête longue : jusqu'à 3 tentatives sur erreur
   // de transport uniquement (jamais sur une erreur HTTP 4xx/5xx explicite).
   let res: Response | undefined;
@@ -156,7 +168,7 @@ export async function callClaude(prompt: string, maxTokens = 3000) {
         body: JSON.stringify({
           model,
           max_tokens: maxTokens,
-          messages: [{ role: 'user', content: prompt }],
+          messages: [{ role: 'user', content }],
         }),
         signal: AbortSignal.timeout(180000),
       });
@@ -184,7 +196,7 @@ export async function callClaude(prompt: string, maxTokens = 3000) {
   // a épuisé le budget de tokens (texte vide OU tronqué), on relance avec le double
   // jusqu'à 32 000. Un texte tronqué donnerait un JSON illisible en aval.
   if (json?.stop_reason === 'max_tokens' && maxTokens < 32000) {
-    return callClaude(prompt, Math.min(maxTokens * 2, 32000));
+    return callClaude(prompt, Math.min(maxTokens * 2, 32000), images);
   }
 
   if (!text) {

@@ -88,6 +88,21 @@ export function clip(text: string, max: number): string {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
+// Avertissements liés à un état passager : recalculés à chaque analyse, sinon ils
+// resteraient affichés après l'importation des publicités.
+const TRANSIENT_WARNINGS = [
+  'Étude concurrentielle non réalisée',
+  'Claude indisponible : analyse PUB-xx',
+  'Analyse PUB-xx indisponible',
+  'Aucune publicité importée n’est pertinente',
+  'Confiance « Faible » sur',
+];
+
+function isMissing(value: unknown): boolean {
+  const text = String(value || '').trim();
+  return !text || text.startsWith('[À COMPLÉTER');
+}
+
 function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -181,6 +196,12 @@ export async function loadOfferStudy(requestId: string): Promise<{
     studyStatus: (row.studyStatus as OfferStudyStateData['studyStatus']) || 'PLAN',
     updatedAt: row.updatedAt.toISOString(),
   };
+
+  // Études enregistrées avant ce correctif : l'avertissement n'a plus lieu d'être
+  // dès qu'une publicité est importée.
+  if (state.ads.length) {
+    state.avertissements = state.avertissements.filter((w) => !w.startsWith(TRANSIENT_WARNINGS[0]));
+  }
 
   return {
     state,
@@ -284,7 +305,7 @@ export async function buildResearchPlan(
   }).join('\n');
 
   const prompt = `Tu prépares le plan de recherche dans la Meta Ad Library (https://www.facebook.com/ads/library/) pour l'entreprise « ${serviceText} », ton : ${ton}.
-Pour CHAQUE avatar ci-dessous, propose 5 à 10 expressions de recherche au total, réparties entre service, problème et solution, en français ET en anglais pour le Canada, en anglais pour les États-Unis, plus la langue de l'avatar. Aucune expression inventée hors des faits fournis ; marque [À COMPLÉTER] si une information manque. Ne note aucun volume de recherche.
+Pour CHAQUE avatar ci-dessous, propose 5 à 10 expressions de recherche au total, réparties entre service, problème et solution, en français ET en anglais pour le Canada, en anglais pour les États-Unis, plus la langue de l'avatar. La Meta Ad Library cherche les mots dans le texte des publicités : chaque expression fait 2 à 4 mots courants qu'un annonceur écrirait, sans ville, sans étiquette et sans parenthèse. Aucune expression inventée hors des faits fournis ; marque [À COMPLÉTER] si une information manque. Ne note aucun volume de recherche.
 
 Avatars :
 ${brief}
@@ -334,7 +355,7 @@ export async function analyzeImportedAds(
   avatars: StructuredElement[],
   serviceText: string,
 ): Promise<OfferStudyStateData> {
-  const warnings = [...(state.avertissements || [])];
+  const warnings = (state.avertissements || []).filter((w) => !TRANSIENT_WARNINGS.some((t) => w.startsWith(t)));
   const lowConfidence = avatars.filter((a) => String(a.data.niveauConfiance || '').toLowerCase() === 'faible');
   const confidenceWarning = lowConfidence.length
     ? `Confiance « Faible » sur ${lowConfidence.map((a) => a.stableId).join(', ')} : marque les offres correspondantes [À TESTER AVEC PRUDENCE] et vérifie auprès de vrais clients avant de dépenser.`
@@ -368,7 +389,17 @@ export async function analyzeImportedAds(
     };
   }
 
-  const adsBrief = state.ads.map((ad) => `[${ad.id}] ${ad.annonceur || '?'} (${ad.pays || '?'}) — ${ad.lien || 'sans lien'} | accroche=${ad.accroche || '—'} | offre=${ad.offre || '—'} | promesse=${ad.promesse || '—'}`).join('\n');
+  const adsBrief = state.ads.map((ad) => [
+    `[${ad.id}] ${ad.annonceur || '?'} (${ad.pays || '?'}) — ${ad.lien || 'sans lien'}`,
+    `avatar visé=${ad.avatarCible || '?'}`,
+    `début=${ad.dateDebut || '—'}`,
+    `accroche=${ad.accroche || '—'}`,
+    `offre=${ad.offre || '—'}`,
+    `promesse=${ad.promesse || '—'}`,
+    `bonus=${ad.bonus || '—'}`,
+    `garantie=${ad.garantie || '—'}`,
+    `appel à l'action=${ad.appelALAction || '—'}`,
+  ].join(' | ')).join('\n');
   const avatarsBrief = avatars.map((a) => `- ${a.stableId} [${a.data.langue || '?'}] : ${clip(String(a.data.probleme || ''), 180)}`).join('\n');
   const prompt = `Tu es analyste publicitaire. Entreprise : ${serviceText}. Ton : ${state.ton}.
 Voici les avatars validés :
@@ -381,6 +412,7 @@ Règles absolues :
 - Classe chaque publicité : [PERTINENTE] si service + problème + segment correspondent ; [PARTIELLEMENT PERTINENTE] si deux correspondent dont service ou problème ; [NON PERTINENTE] sinon. Un mot-clé commun ne suffit JAMAIS. Justifie en une phrase.
 - Complète les colonnes manquantes UNIQUEMENT si elles figurent dans la publicité importée ; sinon « [À COMPLÉTER] ». N'invente ni résultats, ni budget, ni ciblage.
 - Une longue durée de diffusion est un indice d'intérêt, pas une preuve de rentabilité.
+- Fonde les conclusions UNIQUEMENT sur les publicités [PERTINENTE] ou [PARTIELLEMENT PERTINENTE]. S'il y en a moins de 5, précise que l'échantillon est limité.
 - Ne copie ni texte ni visuel. Signale toute allégation santé / finance / emploi / logement / juridique nécessitant une vérification des règles locales.
 
 Réponds UNIQUEMENT avec un JSON valide :
@@ -407,19 +439,23 @@ JSON complet terminé par }.`;
         ...ad,
         pertinence,
         justification: clip(String(p.justification || ad.justification || ''), 300),
-        accroche: clip(String(p.accroche || ad.accroche || ''), 300),
-        promesse: clip(String(p.promesse || ad.promesse || ''), 300),
-        offre: clip(String(p.offre || ad.offre || ''), 300),
-        bonus: clip(String(p.bonus || ad.bonus || ''), 200),
-        garantie: clip(String(p.garantie || ad.garantie || ''), 200),
-        attraction: clip(String(p.attraction || ad.attraction || ''), 200),
-        appelALAction: clip(String(p.appelALAction || ad.appelALAction || ''), 160),
+        accroche: clip(String((isMissing(ad.accroche) ? p.accroche : ad.accroche) || ad.accroche || ''), 300),
+        promesse: clip(String((isMissing(ad.promesse) ? p.promesse : ad.promesse) || ad.promesse || ''), 300),
+        offre: clip(String((isMissing(ad.offre) ? p.offre : ad.offre) || ad.offre || ''), 300),
+        bonus: clip(String((isMissing(ad.bonus) ? p.bonus : ad.bonus) || ad.bonus || ''), 200),
+        garantie: clip(String((isMissing(ad.garantie) ? p.garantie : ad.garantie) || ad.garantie || ''), 200),
+        attraction: clip(String((isMissing(ad.attraction) ? p.attraction : ad.attraction) || ad.attraction || ''), 200),
+        appelALAction: clip(String((isMissing(ad.appelALAction) ? p.appelALAction : ad.appelALAction) || ad.appelALAction || ''), 160),
         difference: clip(String(p.difference || ad.difference || ''), 300),
       };
     });
     const c = parsed?.conclusions || {};
     const differentiations = (Array.isArray(c.differentiations) ? c.differentiations : []).map((v: unknown) => clip(String(v), 240)).filter(Boolean).slice(0, 3);
-    const conclusions: StudyConclusions | null = differentiations.length
+    const hasRelevantAd = ads.some((ad) => ad.pertinence !== 'NON PERTINENTE');
+    if (!hasRelevantAd) {
+      warnings.push('Aucune publicité importée n’est pertinente pour vos avatars : aucune conclusion tirée. Importez des publicités qui visent le même service et le même problème.');
+    }
+    const conclusions: StudyConclusions | null = hasRelevantAd && differentiations.length
       ? {
           toutLeMondePromet: clip(String(c.toutLeMondePromet || '[À COMPLÉTER]'), 600),
           personneNeTraite: clip(String(c.personneNeTraite || '[À COMPLÉTER]'), 600),
@@ -433,7 +469,7 @@ JSON complet terminé par }.`;
       conclusions,
       questions: [...new Set([...questions, ...baseQuestions])],
       avertissements: warnings,
-      studyStatus: 'REALISEE',
+      studyStatus: conclusions ? 'REALISEE' : 'NON_REALISEE',
     };
   } catch (error: any) {
     return {

@@ -667,10 +667,10 @@ export default function DemandeForm({ submitLabel = 'Envoyer ma demande', onCanc
             </Field>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Périmètre couvert" hint="Villes, régions ou territoires desservis.">
+              <Field label="Périmètre couvert" hint="Zone principale, zones secondaires et zones non couvertes.">
                 <input
                   className="input-modern"
-                  placeholder="Ex : Montréal, Rive-Sud, Laval..."
+                  placeholder="Ex : principale : Montréal ; secondaires : Laval ; non couvertes : Québec"
                   value={s.coverageArea}
                   onChange={(e) => updateService(s.key, { coverageArea: e.target.value })}
                 />

@@ -32,33 +32,45 @@ const companyImageSchema = z.object({
   }),
 });
 
-const serviceSchema = z
-  .object({
-    description: z.string().trim().min(5, 'Description du service requise (5 caractères min.)'),
-    serviceType: z.enum(['RESIDENTIEL', 'EN_LIGNE_PARTICULIERS', 'EN_LIGNE_ENTREPRISES'], {
-      message: 'Type de service requis',
-    }),
-    salesStructure: z.enum(['VENTE_SUR_PLACE', 'VENTE_A_DISTANCE', 'HYBRIDE']).optional().nullable(),
-    coverageArea: z.string().trim().max(300).optional().nullable(),
-    languages: z.enum(['FR', 'EN', 'FR_EN'], {
-      message: 'Sélectionnez au moins une langue',
-    }),
-    activity: z.enum(['SAISONNIERE', 'ANNUELLE'], {
-      message: 'Activité requise',
-    }),
-    activeMonths: z.array(z.number().int().min(1).max(12)).default([]),
-    extraContext: z.string().trim().max(5000).optional().nullable(),
-    extraDocPath: z.string().optional().nullable(),
-  })
-  .superRefine((s, ctx) => {
-    if (s.activity === 'SAISONNIERE' && s.activeMonths.length === 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['activeMonths'],
-        message: 'Sélectionnez au moins un mois actif',
-      });
-    }
-  });
+const serviceFields = z.object({
+  description: z.string().trim().min(5, 'Description du service requise (5 caractères min.)'),
+  serviceType: z.enum(['RESIDENTIEL', 'EN_LIGNE_PARTICULIERS', 'EN_LIGNE_ENTREPRISES'], {
+    message: 'Type de service requis',
+  }),
+  salesStructure: z.enum(['VENTE_SUR_PLACE', 'VENTE_A_DISTANCE', 'HYBRIDE']).optional().nullable(),
+  coverageArea: z.string().trim().max(300).optional().nullable(),
+  languages: z.enum(['FR', 'EN', 'FR_EN'], {
+    message: 'Sélectionnez au moins une langue',
+  }),
+  activity: z.enum(['SAISONNIERE', 'ANNUELLE'], {
+    message: 'Activité requise',
+  }),
+  activeMonths: z.array(z.number().int().min(1).max(12)).default([]),
+  extraContext: z.string().trim().max(5000).optional().nullable(),
+  extraDocPath: z.string().optional().nullable(),
+});
+
+const serviceSchema = serviceFields.superRefine((s, ctx) => {
+  if (s.activity === 'SAISONNIERE' && s.activeMonths.length === 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['activeMonths'],
+      message: 'Sélectionnez au moins un mois actif',
+    });
+  }
+});
+
+// Modification des services d'une demande existante (champs lus par l'étude client).
+export const servicesUpdateSchema = z.object({
+  services: z
+    .array(
+      serviceFields
+        .pick({ description: true, serviceType: true, coverageArea: true, extraContext: true })
+        .extend({ id: z.string().min(1) }),
+    )
+    .min(1, 'Aucun service à modifier')
+    .max(4, 'Maximum 4 services'),
+});
 
 export const requestSchema = z.object({
   // 1. Informations de l'entreprise

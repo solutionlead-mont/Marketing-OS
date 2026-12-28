@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { adLibraryUrl, buildAdSearches, type AdCountry } from '@/lib/ad-library';
+import AdsQuickImport from './ads-quick-import';
 
 type Ton = 'Vouvoiement' | 'Tutoiement';
 type Pertinence = 'PERTINENTE' | 'PARTIELLEMENT PERTINENTE' | 'NON PERTINENTE';
@@ -67,8 +69,10 @@ const EMPTY_AD: Partial<ImportedAd> = {
   offre: '', bonus: '', garantie: '', attraction: '', appelALAction: '', visuel: '', difference: '', avatarCible: '',
 };
 
+type InitialResult = { notice?: string; warning?: string; state?: StudyState; dataChanged?: boolean; skipped?: boolean };
+
 // Dédoublonne le déclenchement « initial » (StrictMode / remontages).
-const initialCalls = new Map<string, Promise<void>>();
+const initialCalls = new Map<string, Promise<InitialResult>>();
 
 export default function OffresStudyPanel({
   requestId,
@@ -77,7 +81,8 @@ export default function OffresStudyPanel({
 }: {
   requestId: string;
   locked: boolean;
-  onChanged: () => void;
+  /** offersRegenerated : les fiches Offres ont été recréées, il faut les recharger. */
+  onChanged: (offersRegenerated?: boolean) => void;
 }) {
   const [state, setState] = useState<StudyState | null>(null);
   const [dataChanged, setDataChanged] = useState(false);
@@ -87,6 +92,8 @@ export default function OffresStudyPanel({
   const [notice, setNotice] = useState('');
   const [adDraft, setAdDraft] = useState<Partial<ImportedAd>>(EMPTY_AD);
   const [showAdForm, setShowAdForm] = useState(false);
+  const [freeQuery, setFreeQuery] = useState('');
+  const [freeCountry, setFreeCountry] = useState<AdCountry>('CA');
   const [recDraft, setRecDraft] = useState({ offre: '', raison: '' });
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
@@ -120,7 +127,7 @@ export default function OffresStudyPanel({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Initialisation de l’étude impossible');
-      return data as { notice?: string; warning?: string; state?: StudyState; dataChanged?: boolean; skipped?: boolean };
+      return data as InitialResult;
     })();
     initialCalls.set(requestId, call);
     call.then((data) => {
@@ -130,7 +137,7 @@ export default function OffresStudyPanel({
       setState(data.state || null);
       setDataChanged(!!data.dataChanged);
       setRecDraft({ offre: data.state?.recommandation?.offre || '', raison: data.state?.recommandation?.raison || '' });
-      if (!data.skipped) onChangedRef.current();
+      if (!data.skipped) onChangedRef.current(true);
       setLoading(false);
     }).catch((e: Error) => {
       if (!active) return;
@@ -159,7 +166,7 @@ export default function OffresStudyPanel({
       if (typeof data.dataChanged === 'boolean') setDataChanged(data.dataChanged);
       if (data.notice) setNotice(data.notice);
       if (data.warning) setNotice((v: string) => [v, data.warning].filter(Boolean).join(' · '));
-      onChangedRef.current();
+      onChangedRef.current(action === 'update-offers');
       return true;
     } finally {
       setBusy(null);
@@ -190,6 +197,7 @@ export default function OffresStudyPanel({
 
   const s = state;
   const blocked = BLOCKING.filter((k) => s?.controleFinal[k] && s.controleFinal[k] !== 'OUI');
+  const relevantFor = (avatar: string) => (s?.ads || []).filter((ad) => ad.avatarCible === avatar && ad.pertinence !== 'NON PERTINENTE').length;
   const missing = BLOCKING.filter((k) => !s?.controleFinal[k]);
 
   return (
@@ -244,7 +252,14 @@ export default function OffresStudyPanel({
 
       {/* Étape A */}
       <div className="space-y-2">
-        <h4 className="text-sm font-semibold text-slate-900">Étape A — Plan de recherche concurrentielle</h4>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-semibold text-slate-900">Étape A — Plan de recherche concurrentielle</h4>
+          {s?.plan.length ? (
+            <button disabled={locked || busy !== null} onClick={() => void post('rebuild-plan', {}, 'plan')} className="btn-secondary !py-1.5 !px-3 !text-xs">
+              {busy === 'plan' ? 'Préparation…' : '↻ Refaire les mots-clés'}
+            </button>
+          ) : null}
+        </div>
         <p className="text-xs text-slate-500">
           Source : <a className="text-indigo-600 hover:underline" href="https://www.facebook.com/ads/library/" target="_blank" rel="noreferrer">https://www.facebook.com/ads/library/</a> · réglages : pays / toutes les publicités / format image · 5 à 10 mots-clés service / problème / solution par avatar, FR+EN pour le Canada, EN pour les États-Unis + langue de l’avatar.
         </p>
@@ -274,6 +289,35 @@ export default function OffresStudyPanel({
             </table>
           </div>
         ) : <p className="text-xs text-slate-500">[À COMPLÉTER] — validez d’abord les avatars.</p>}
+        {s?.plan.length ? (
+          <div className="rounded-xl border border-slate-200 p-3 space-y-3">
+            <p className="text-xs text-slate-600">Cliquez sur une recherche pour l’ouvrir dans la Meta Ad Library, avec le pays et le format déjà réglés. Peu de résultats ? Essayez moins de mots et sans la ville.</p>
+            {s.plan.map((p) => (
+              <div key={p.avatar} className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-mono font-semibold text-slate-700">{p.avatar}</span>
+                {buildAdSearches(p).map((search) => (
+                  <a key={search.url} href={search.url} target="_blank" rel="noreferrer" className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-indigo-700 hover:bg-indigo-100">
+                    {search.query} · {search.country} ↗
+                  </a>
+                ))}
+              </div>
+            ))}
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (freeQuery.trim()) window.open(adLibraryUrl(freeQuery.trim(), freeCountry), '_blank', 'noopener,noreferrer');
+              }}
+            >
+              <input aria-label="Autre recherche" className="input-modern !w-64 !py-1.5 !text-xs" placeholder="Autre recherche ou nom d’un concurrent" value={freeQuery} onChange={(e) => setFreeQuery(e.target.value)} />
+              <select aria-label="Pays de la nouvelle recherche" className="input-modern !w-auto !py-1.5 !text-xs" value={freeCountry} onChange={(e) => setFreeCountry(e.target.value as AdCountry)}>
+                <option value="CA">Canada</option>
+                <option value="US">États-Unis</option>
+              </select>
+              <button type="submit" disabled={!freeQuery.trim()} className="btn-secondary !py-1.5 !px-3 !text-xs">Ouvrir ↗</button>
+            </form>
+          </div>
+        ) : null}
       </div>
 
       {/* Étape B / C / D */}
@@ -282,7 +326,7 @@ export default function OffresStudyPanel({
           <h4 className="text-sm font-semibold text-slate-900">Étapes B–D — Publicités importées [PUB-xx] (5 à 10 pertinentes par avatar)</h4>
           <div className="flex flex-wrap gap-2">
             <button disabled={locked || busy !== null} onClick={() => setShowAdForm((v) => !v)} className="btn-secondary !py-1.5 !px-3 !text-xs">
-              {showAdForm ? 'Fermer' : '+ Importer une publicité (lien / capture / texte)'}
+              {showAdForm ? 'Fermer' : 'Saisie détaillée (une publicité)'}
             </button>
             {s?.ads.length ? (
               <button disabled={locked || busy !== null} onClick={() => void post('analyze-ads', {}, 'analyze')} className="btn-secondary !py-1.5 !px-3 !text-xs">
@@ -292,8 +336,15 @@ export default function OffresStudyPanel({
           </div>
         </div>
         <p className="text-xs text-slate-500">
-          Accès automatique uniquement si un outil l’autorise explicitement ; sans publicité importée : « Étude concurrentielle non réalisée ». Aucune étude n’est simulée. Longue durée de diffusion = indice, pas preuve de rentabilité.
+          L’app ne peut pas aller chercher ces publicités seule : pour le Canada et les États-Unis, l’API officielle de Meta ne donne pas accès aux publicités commerciales. Sans publicité importée : « Étude concurrentielle non réalisée ». Aucune étude n’est simulée. Longue durée de diffusion = indice, pas preuve de rentabilité.
         </p>
+
+        <AdsQuickImport
+          avatars={(s?.plan || []).map((p) => p.avatar)}
+          disabled={locked || busy !== null}
+          busy={busy === 'import-ads-ai'}
+          onImport={(payload) => post('import-ads-ai', payload, 'import-ads-ai')}
+        />
 
         {showAdForm && (
           <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
@@ -303,7 +354,7 @@ export default function OffresStudyPanel({
                 ['lien', 'Lien'], ['annonceur', 'Annonceur'], ['pays', 'Pays'], ['dateDebut', 'Date de début'],
                 ['avatarCible', 'Avatar cible (AV-xx)'], ['accroche', 'Accroche'], ['promesse', 'Promesse'],
                 ['offre', 'Offre / texte de la pub'], ['bonus', 'Bonus'], ['garantie', 'Garantie'],
-                ['attraction', 'Attraction'], ['appelALAction', 'Appel à l’action'], ['visuel', 'Visuel / capture'], ['difference', 'Différence observée'],
+                ['attraction', 'Attraction'], ['appelALAction', 'Appel à l’action'], ['visuel', 'Description du visuel'], ['difference', 'Différence observée'],
               ] as const).map(([k, label]) => (
                 <div key={k}>
                   <label className="field-label !text-xs">{label}</label>
@@ -322,12 +373,19 @@ export default function OffresStudyPanel({
         )}
 
         {!s?.ads.length ? (
-          <p className="text-sm font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
             Étude concurrentielle non réalisée : aucune publicité importée. Importez 5 à 10 publicités pertinentes par avatar pour activer l’analyse PUB-xx.
           </p>
         ) : (
           <>
-            <p className="text-xs text-slate-600">{s.ads.length} publicité(s) importée(s) (viser 5 à 10 publicités pertinentes par avatar).</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+              <p className="text-xs text-slate-600">
+                {s.ads.length} publicité(s) importée(s). Pertinentes ou partiellement pertinentes : {s.plan.map((p) => `${p.avatar} ${relevantFor(p.avatar)}`).join(' · ') || '—'} (viser 5 à 10 par avatar).
+              </p>
+              <button disabled={locked || busy !== null} onClick={() => void post('update-offers', {}, 'update-offers')} className="btn-primary !py-1.5 !px-3 !text-xs">
+                {busy === 'update-offers' ? 'Mise à jour… (1 à 3 min)' : 'Mettre à jour les offres avec cette étude'}
+              </button>
+            </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="min-w-full text-xs">
                 <thead className="bg-slate-50 text-slate-600"><tr>

@@ -17,6 +17,7 @@ import {
   type ImportedAd,
   type OfferStudyStateData,
 } from '@/lib/offer-study';
+import { extractAdsFromMaterial } from '@/lib/ad-import';
 import { offreControleValide } from '@/lib/offer-document';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -167,6 +168,37 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       return NextResponse.json({ state: saved.state, dataChanged });
     }
 
+    // Nouveau plan de recherche (mots-clés) sans toucher aux publicités ni aux offres.
+    if (action === 'rebuild-plan') {
+      const saved = await saveOfferStudy(id, { plan: await buildResearchPlan(avatars, services, state.ton) }, session.id);
+      return NextResponse.json({ state: saved.state, dataChanged });
+    }
+
+    // Importation rapide : textes collés et captures lus par l'IA, puis analyse.
+    if (action === 'import-ads-ai') {
+      const extracted = await extractAdsFromMaterial({
+        text: String(body.text || ''),
+        captures: Array.isArray(body.captures) ? body.captures.map((c: unknown) => String(c)) : [],
+        pays: body.pays === 'États-Unis' ? 'États-Unis' : 'Canada',
+        avatarCible: avatars.some((a) => a.stableId === body.avatarCible) ? String(body.avatarCible) : avatars[0]?.stableId || '',
+        existing: state.ads,
+      });
+      if (extracted.error) return NextResponse.json({ error: extracted.error }, { status: 400 });
+      const merged = await analyzeImportedAds(
+        { ...state, ads: [...state.ads, ...extracted.ads] },
+        avatars,
+        services.map((s) => s.description).join(' | '),
+      );
+      const saved = await saveOfferStudy(id, merged, session.id);
+      const skipped = extracted.duplicates ? ` ${extracted.duplicates} déjà importée(s), ignorée(s).` : '';
+      return NextResponse.json({
+        state: saved.state,
+        added: extracted.ads.length,
+        dataChanged,
+        notice: `${extracted.ads.length} publicité(s) importée(s).${skipped} Vérifiez le tableau, puis mettez à jour les offres.`,
+      });
+    }
+
     // Importation humanisée de publicités (liens, captures, textes) — PUB-xxx.
     if (action === 'import-ads') {
       const incoming = Array.isArray(body.ads) ? body.ads : body.ad ? [body.ad] : [];
@@ -176,7 +208,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         const lien = clip(String(item.lien || ''), 600);
         const accroche = clip(String(item.accroche || ''), 400);
         const texte = clip(String(item.texte || item.offre || ''), 800);
-        if (!lien && !accroche && !texte) continue;
+        // Un lien seul ne contient rien à analyser : l'app ne peut pas lire la page Meta.
+        if (!accroche && !texte && !String(item.promesse || '').trim()) continue;
         const n = state.ads.length + ads.length + 1;
         ads.push({
           id: `PUB-${String(n).padStart(3, '0')}`,
@@ -199,7 +232,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           avatarCible: clip(String(item.avatarCible || avatars[0]?.stableId || '[À COMPLÉTER]'), 40),
         });
       }
-      if (!ads.length) return NextResponse.json({ error: 'Aucune publicité exploitable (lien, accroche ou texte requis)' }, { status: 400 });
+      if (!ads.length) return NextResponse.json({ error: 'Aucune publicité exploitable : ajoutez au moins l’accroche, la promesse ou le texte. Un lien seul ne peut pas être analysé.' }, { status: 400 });
       const merged = await analyzeImportedAds(
         { ...state, ads: [...state.ads, ...ads] },
         avatars,

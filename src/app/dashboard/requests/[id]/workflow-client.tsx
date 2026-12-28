@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { WORKFLOW_STEPS } from '@/lib/workflow';
-import { SERVICE_TYPES, companyLanguageLabel, labelOf } from '@/lib/constants';
+import { companyLanguageLabel } from '@/lib/constants';
 import ElementsPanel from './elements-panel';
 import OffresStudyPanel from './offres-study-panel';
+import ServicesEditor from './services-editor';
 
 const STRUCTURED_STEP_KEYS = ['offres', 'captures', 'redactions'];
 
@@ -32,6 +33,7 @@ type ServiceRow = {
   coverageArea?: string | null;
   languages: string;
   activity: string;
+  extraContext?: string | null;
 };
 
 type RequestItem = {
@@ -260,10 +262,13 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     setDraftContent(step?.content || '');
     setDraftNotes(step?.humanNotes || '');
   }, []);
+  // Recharge les fiches Offres quand l'étude les a recréées.
+  const [offersRevision, setOffersRevision] = useState(0);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   /** Rafraîchit le document de l'étape OFFRES après une action du panneau d'étude. */
-  const refreshAfterOffresStudy = useCallback(async () => {
+  const refreshAfterOffresStudy = useCallback(async (offersRegenerated?: boolean) => {
+    if (offersRegenerated) setOffersRevision((v) => v + 1);
     const res = await fetch(`/api/requests/${id}/workflow`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !mountedRef.current) return;
@@ -452,7 +457,9 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     setBusy(null);
     const parts: string[] = [
       `Étude client (phases 1-4) terminée : ${(data.problems || []).length} problème(s) scoré(s), ${(data.evidence || []).length} preuve(s) P-xx.`,
-      'ARRÊT OBLIGATOIRE : sélectionnez ci-dessous les problèmes à garder avant de construire les avatars.',
+      ...((data.problems || []).length
+        ? ['ARRÊT OBLIGATOIRE : sélectionnez ci-dessous les problèmes à garder avant de construire les avatars.']
+        : []),
     ];
     if (Array.isArray(data.notes) && data.notes.length) parts.push(data.notes.join(' '));
     if (data.warning) parts.push(`⚠️ ${data.warning}`);
@@ -820,6 +827,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
               )}
               {isStructured && current && (
                 <ElementsPanel
+                  key={current.stepKey === 'offres' ? `offres-${offersRevision}` : current.stepKey}
                   requestId={id}
                   stepKey={current.stepKey}
                   locked={locked || busy !== null}
@@ -1008,18 +1016,12 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   <p><span className="text-slate-500">Compagnie :</span> <span className="font-medium text-slate-900">{request.companyName}</span></p>
                   <p><span className="text-slate-500">Langue(s) :</span> {companyLanguageLabel(request.languages)}</p>
                   {(request.services?.length ?? 0) > 0 && (
-                    <div>
-                      <p className="text-slate-500 mb-1">Services :</p>
-                      <ul className="space-y-1.5">
-                        {request.services!.map((s) => (
-                          <li key={s.id} className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs leading-5">
-                            <span className="font-semibold text-slate-800">{s.order}. {labelOf(SERVICE_TYPES, s.serviceType)}</span>
-                            <p className="text-slate-600 mt-0.5">{s.description}</p>
-                            {s.coverageArea && <p className="text-slate-500 mt-0.5">Périmètre : {s.coverageArea}</p>}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                    <ServicesEditor
+                      requestId={id}
+                      services={request.services!}
+                      disabled={busy !== null}
+                      onSaved={(services) => setRequest((prev) => (prev ? { ...prev, services } : prev))}
+                    />
                   )}
                   {(request.websiteUrl || request.facebookUrl || request.instagramUrl) && (
                     <div className="flex flex-wrap gap-3 pt-1 text-xs font-medium">
@@ -1210,6 +1212,17 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   </div>
                 </details>
               )}
+            </div>
+          )}
+
+          {/* Étude terminée sans problème : l'étape suivante doit rester visible après un rechargement. */}
+          {isProfile && research && research.problems.length === 0 && busy !== 'research' && (
+            <div role="status" className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+              <h3 className="text-base font-semibold text-amber-900">Aucun avatar possible pour le moment</h3>
+              <p className="text-sm text-amber-800 mt-1">
+                La dernière étude n’a proposé aucun problème à sélectionner. Complétez les services et les zones avec
+                « Modifier les services et les zones », dans la section Contexte client, puis relancez l’étude.
+              </p>
             </div>
           )}
 
