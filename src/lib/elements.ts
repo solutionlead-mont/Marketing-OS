@@ -25,7 +25,7 @@ export function hasElements(stepKey: string): stepKey is ElementStepKey {
 export type ElementField = {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'list' | 'select' | 'file';
+  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable';
   placeholder?: string;
   options?: string[]; // pour select
   visibleWhen?: { key: string; is: string }; // affiché seulement si la valeur d'un autre champ correspond
@@ -94,16 +94,45 @@ export const ELEMENT_CONFIGS: Record<ElementStepKey, ElementConfig> = {
     singular: 'Offre',
     plural: 'Offres',
     fields: [
-      { key: 'nom', label: 'Nom de l’offre', type: 'text', placeholder: 'Ex : Offre principale' },
-      { key: 'promesse', label: 'Promesse', type: 'textarea', placeholder: 'La promesse centrale de cette offre' },
-      { key: 'angle', label: 'Angle', type: 'text', placeholder: 'Ex : urgence / preuve sociale / proximité' },
-      { key: 'mecanique', label: 'Mécanique (contenu / prix)', type: 'textarea', placeholder: 'Ce qui est inclus, prix ou modèle de tarification' },
-      { key: 'preuve', label: 'Preuve', type: 'textarea', placeholder: 'Témoignage, garantie, chiffre…' },
-      { key: 'gardeFous', label: 'Garde-fous', type: 'textarea', placeholder: 'Limites, mentions et précautions juridiques' },
-      { key: 'cta', label: 'CTA', type: 'text', placeholder: 'Ex : Obtenir mon devis gratuit' },
+      { key: 'avatarCible', label: '* Avatar ciblé', type: 'text', placeholder: 'AV-01' },
+      { key: 'promesseDelai', label: 'Promesse de délai', type: 'textarea', placeholder: 'Délai concret issu de l’hésitation sur le délai' },
+      { key: 'promesseResultat', label: 'Promesse de résultat', type: 'textarea', placeholder: 'Résultat concret issu de l’hésitation sur le résultat' },
+      { key: 'promesseBudget', label: 'Promesse sur le budget', type: 'textarea', placeholder: 'Ce qui rassure sur le coût / la transparence budgétaire' },
+      { key: 'promesseEfforts', label: 'Promesse sur les efforts à fournir / contraintes', type: 'textarea', placeholder: 'Ce que le client n’a pas à faire, ou les contraintes levées' },
+      {
+        key: 'garantie',
+        label: 'Garantie',
+        type: 'repeatable',
+        placeholder: 'Si tu n’obtiens pas [promesse] [dans tel délai], on [conséquence] si [condition]',
+      },
+      {
+        key: 'bonus',
+        label: 'Bonus',
+        type: 'repeatable',
+        placeholder: '[Nom avec un bénéfice] (valeur de X $): [ce que c’est] + [l’hésitation qu’il règle] + [condition]',
+      },
+      { key: 'leadMagnet', label: 'Lead Magnet', type: 'repeatable', placeholder: 'Contenu offert qui règle une hésitation préalable (ex : guide, checklist, comparatif)' },
+      { key: 'rarete', label: 'Rareté', type: 'textarea', placeholder: 'Limite réelle et vérifiable (places, créneaux, stock)' },
+      { key: 'urgence', label: 'Urgence', type: 'textarea', placeholder: '[Ce qu’il obtient] si tu [action] avant le [date précise]' },
+      { key: 'messageGlobal', label: '* Message global', type: 'textarea', placeholder: 'Message principal, concret et ciblé pour cet avatar' },
+      {
+        key: 'variantesMessage',
+        label: 'Variante courte du message avec des éléments ciblés',
+        type: 'repeatable',
+        placeholder: 'Angle court ciblant le problème formulé, un préjugé ou une hésitation',
+      },
     ],
     aiSpec:
-      'Chaque offre a: nom, promesse, angle, mecanique, preuve, gardeFous, cta. Génère 2 à 4 offres distinctes et concrètes.',
+      'UNE offre PAR fiche avatar ciblée (autant d’offres que d’avatars, dans le même ordre) ; ' +
+      'avatarCible = identifiant stable de la fiche ("AV-01", "AV-02"… ; par défaut aligné sur le numéro de l’offre : O-01 → AV-01). ' +
+      'Champs : avatarCible (obligatoire), promesseDelai, promesseResultat, promesseBudget, promesseEfforts, ' +
+      'garantie (tableau de chaînes : « Si tu n’obtiens pas [promesse] [dans tel délai], on [conséquence] si [condition] »), ' +
+      'bonus (tableau : « [Nom avec un bénéfice] (valeur de X $): [ce que c’est] + [l’hésitation qu’il règle] + [condition] »), ' +
+      'leadMagnet (tableau), rarete, urgence (« [Ce qu’il obtient] si tu [action] avant le [date précise] »), ' +
+      'messageGlobal (obligatoire), variantesMessage (tableau d’angles courts avec des éléments ciblés de la fiche). ' +
+      'Dérive chaque promesse des hésitations réelles de la fiche avatar (hesitationDelai, hesitationResultat, hesitationBudget, hesitationEfforts) et de sa situation désirée. ' +
+      'Ne remplis QUE les composants pertinents pour cet avatar : laisse VIDES les champs et tableaux non pertinents. ' +
+      'Aucun élément non pertinent, aucune promesse inventée qui contredit le service ou les faits connus.',
   },
   captures: {
     prefix: 'CAP',
@@ -247,6 +276,51 @@ export async function applyProfileDefaults(
   return out;
 }
 
+/**
+ * Nettoyage serveur des données d'un élément : seuls les champs autorisés et
+ * visibles sont conservés, valeurs non vides. Partagé par les routes POST/PATCH.
+ */
+export function cleanElementData(stepKey: ElementStepKey, raw: Record<string, unknown>): ElementData {
+  const cfg = ELEMENT_CONFIGS[stepKey];
+  const cleaned: ElementData = {};
+  for (const f of cfg.fields) {
+    const value = raw[f.key];
+    if (value === undefined || value === null || value === '') continue;
+    if (f.type === 'list' || f.type === 'repeatable') {
+      const arr = Array.isArray(value)
+        ? value
+        : String(value).split(f.type === 'repeatable' ? /\r?\n|\|\|/ : /[,;]+/);
+      const list = arr.map((v) => String(v).trim()).filter(Boolean);
+      if (list.length) cleaned[f.key] = list;
+    } else {
+      cleaned[f.key] = String(value).trim();
+    }
+  }
+  for (const f of cfg.fields) {
+    if (f.visibleWhen && !isFieldVisible(f, cleaned)) delete cleaned[f.key];
+  }
+  return cleaned;
+}
+
+/**
+ * Défauts serveur des offres (O) : « Avatar ciblé » aligné sur le numéro de
+ * l'élément (O-03 → AV-03), recadré au nombre de fiches avatars existantes.
+ */
+export async function applyOffresDefaults(
+  requestId: string,
+  stableId: string,
+  data: ElementData,
+): Promise<ElementData> {
+  const out: ElementData = { ...data };
+  if (!out.avatarCible) {
+    const avatars = await listElements(requestId, 'profile');
+    const n = parseInt(stableId.replace(/^O-/, ''), 10) || 1;
+    const idx = Math.max(1, Math.min(n, Math.max(avatars.length, 1)));
+    out.avatarCible = `AV-${String(idx).padStart(2, '0')}`;
+  }
+  return out;
+}
+
 /** Rend le Markdown de l'étape à partir de ses éléments (source de vérité : les éléments). */
 export function renderElementsMarkdown(stepKey: ElementStepKey, elements: StructuredElement[]): string {
   const cfg = ELEMENT_CONFIGS[stepKey];
@@ -257,8 +331,12 @@ export function renderElementsMarkdown(stepKey: ElementStepKey, elements: Struct
     for (const f of cfg.fields) {
       if (!isFieldVisible(f, el.data)) continue;
       const value = el.data[f.key];
-      if (value === undefined || value === null || value === '') continue;
-      const text = Array.isArray(value) ? value.join(', ') : String(value);
+      if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) continue;
+      const text = Array.isArray(value)
+        ? f.type === 'repeatable'
+          ? `\n${value.map((v) => `  - ${v}`).join('\n')}`
+          : value.join(', ')
+        : String(value);
       lines.push(`- **${f.label}** : ${text}`);
     }
     if (el.status !== 'VALIDATED') lines.push('- **Statut** : À valider');
@@ -270,16 +348,19 @@ export function renderElementsMarkdown(stepKey: ElementStepKey, elements: Struct
 
 export function elementTitle(el: StructuredElement): string {
   const candidate =
-    el.data.nom || el.data.titre || el.data.probleme || el.data.headlineOptin || el.data.statement || el.data.label || el.data.title ||
-    (el.data.offreCible ? `Capture ${el.data.offreCible}` : '');
-  return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : el.stableId;
+    el.data.messageGlobal || el.data.nom || el.data.titre || el.data.probleme || el.data.headlineOptin || el.data.statement || el.data.label || el.data.title ||
+    (el.data.offreCible ? `Capture ${el.data.offreCible}` : '') ||
+    (el.data.avatarCible ? `Offre pour ${el.data.avatarCible}` : '');
+  return typeof candidate === 'string' && candidate.trim()
+    ? candidate.trim().replace(/\s+/g, ' ').slice(0, 90)
+    : el.stableId;
 }
 
 /* ---------- Normalisation des sorties IA ---------- */
 
 type RawElement = Partial<Record<string, unknown>>;
 
-function normalizeElements(
+export function normalizeElements(
   stepKey: ElementStepKey,
   raw: RawElement[],
   existingIds: string[],
@@ -293,10 +374,10 @@ function normalizeElements(
       if (f.type === 'file') continue; // documents téléversés : jamais générés par l'IA
       const value = item[f.key];
       if (value === undefined || value === null) continue;
-      if (f.type === 'list') {
+      if (f.type === 'list' || f.type === 'repeatable') {
         const list = Array.isArray(value)
           ? value.map((v) => String(v).trim()).filter(Boolean)
-          : String(value).split(/[,;]+/).map((v) => v.trim()).filter(Boolean);
+          : String(value).split(f.type === 'repeatable' ? /\r?\n|\|\|/ : /[,;]+/).map((v) => v.trim()).filter(Boolean);
         if (list.length) data[f.key] = list;
       } else {
         const text = String(value).trim();
@@ -308,6 +389,10 @@ function normalizeElements(
     // Captures : « Offre ciblée » = entrée par défaut du numéro de l'élément (CAP-03 → O-03).
     if (stepKey === 'captures' && !data.offreCible) {
       data.offreCible = stableId.replace(/^CAP-/, 'O-');
+    }
+    // Offres : « Avatar ciblé » = entrée par défaut du numéro de l'élément (O-03 → AV-03).
+    if (stepKey === 'offres' && !data.avatarCible) {
+      data.avatarCible = stableId.replace(/^O-/, 'AV-');
     }
     return {
       id: `gen-${index}`,
@@ -400,9 +485,13 @@ RÉPONSE OBLIGATOIRE — réponds UNIQUEMENT avec un objet JSON valide (sans tex
 Spécification des éléments (${cfg.plural}):
 ${cfg.aiSpec}
 
-Champs autorisés par élément : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key).join(', ')}.
+Champs autorisés par élément : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key + (f.type === 'repeatable' ? ' (tableau de chaînes)' : '')).join(', ')}.
 Ne produis PAS de champ "content" ni de "stableId" : les IDs et le rendu sont générés côté serveur.
-Contraintes de contenu : écris en français, sois concret et spécifique au client, aucune banalité.`;
+Contraintes de contenu : ${
+    stepKey === 'offres'
+      ? 'écris chaque offre dans la langue de l’avatar ciblé (Français ou Anglais),'
+      : 'écris en français,'
+  } sois concret et spécifique au client, aucune banalité.`;
 
   if (!process.env.CLAUDE_API_KEY) {
     const fallback = await generateStepArtifacts(stepKey, request, previous);
@@ -507,6 +596,7 @@ Champs autorisés : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.k
     normalized.stableId = element.stableId;
     data = normalized.data;
     if (stepKey === 'profile') data = await applyProfileDefaults(requestId, element.stableId, data);
+    if (stepKey === 'offres') data = await applyOffresDefaults(requestId, element.stableId, data);
     if (!Object.keys(data).length) throw new Error('Objet vide');
   } catch (error: any) {
     return { element: null, error: `Régénération impossible : ${error?.message || 'erreur IA'}` };
@@ -528,10 +618,38 @@ Champs autorisés : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.k
 
 const WORKFLOW_AGENT_LABELS: Record<string, string> = {
   profile: 'Architecte de l’avatar client',
-  offres: 'Agent responsable des offres',
+  offres: 'Architecte des offres',
   captures: 'Architecte des captures',
   redactions: 'Agent responsable de la rédaction des publicités',
 };
+
+/**
+ * Repli de l'étape OFFRES : crée UN espace d'offre PAR avatar ciblé
+ * (les offres sont créées par défaut, à compléter/valider par l'humain).
+ */
+export async function createDefaultOfferSpaces(requestId: string): Promise<StructuredElement[]> {
+  const avatars = await listElements(requestId, 'profile');
+  const existing = await listElements(requestId, 'offres');
+  if (!avatars.length || existing.length) return existing;
+
+  const created: StructuredElement[] = [];
+  for (let i = 0; i < avatars.length; i++) {
+    const stableId = `O-${String(i + 1).padStart(2, '0')}`;
+    const row = await prisma.workflowElement.create({
+      data: {
+        requestId,
+        stepKey: 'offres',
+        stableId,
+        order: i,
+        data: JSON.stringify({ avatarCible: avatars[i].stableId }),
+        status: 'A_VALIDER',
+        source: 'agent',
+      },
+    });
+    created.push(toElement(row));
+  }
+  return created;
+}
 
 /**
  * Repli de l'étape CAPTURES : crée une espace de capture PAR offre

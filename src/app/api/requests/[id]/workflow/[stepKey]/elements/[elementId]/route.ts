@@ -2,32 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
-  ELEMENT_CONFIGS,
-  ElementStepKey,
+  applyOffresDefaults,
   applyProfileDefaults,
-  isFieldVisible,
+  cleanElementData,
   hasElements,
-  listElements,
   syncStepContentFromElements,
 } from '@/lib/elements';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string; elementId: string }> };
-
-function cleanData(stepKey: ElementStepKey, raw: Record<string, unknown>): Record<string, unknown> {
-  const cfg = ELEMENT_CONFIGS[stepKey];
-  const cleaned: Record<string, unknown> = {};
-  for (const f of cfg.fields) {
-    const value = raw[f.key];
-    if (value === undefined || value === null || value === '') continue;
-    cleaned[f.key] = f.type === 'list'
-      ? (Array.isArray(value) ? value : String(value).split(/[,;]+/)).map((v) => String(v).trim()).filter(Boolean)
-      : String(value).trim();
-  }
-  for (const f of cfg.fields) {
-    if (f.visibleWhen && !isFieldVisible(f, cleaned)) delete cleaned[f.key];
-  }
-  return cleaned;
-}
 
 /**
  * PATCH — modification humaine d'un élément.
@@ -47,7 +29,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const data = body?.data && typeof body.data === 'object' ? (body.data as Record<string, unknown>) : null;
   if (!data) return NextResponse.json({ error: 'Données manquantes' }, { status: 400 });
 
-  const cleaned = cleanData(stepKey, data);
+  const cleaned = cleanElementData(stepKey, data);
   // Captures : défauts conservés même si l'édition vide tout (espace toujours exploitable).
   if (stepKey === 'captures' && !cleaned.offreCible) {
     cleaned.offreCible = element.stableId.replace(/^CAP-/, 'O-');
@@ -56,6 +38,10 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   // Avatars : Service ciblé / Langue jamais perdus, même si l'édition vide tout.
   if (stepKey === 'profile') {
     Object.assign(cleaned, await applyProfileDefaults(id, element.stableId, cleaned));
+  }
+  // Offres : « Avatar ciblé » jamais perdu, même si l'édition vide tout.
+  if (stepKey === 'offres') {
+    Object.assign(cleaned, await applyOffresDefaults(id, element.stableId, cleaned));
   }
   if (!Object.keys(cleaned).length) return NextResponse.json({ error: 'Élément vide' }, { status: 400 });
 

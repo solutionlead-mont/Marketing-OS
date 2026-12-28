@@ -5,7 +5,8 @@ import { buildStepPrompt, generateStepArtifacts, GeneratedImage } from '@/lib/ai
 import { toAiContext } from '@/lib/request-context';
 import { WORKFLOW_STEPS } from '@/lib/workflow';
 import { cascadeInvalidation, createStepVersion } from '@/lib/versions';
-import { StructuredElement, StructuredStepKey, createDefaultCaptureSpaces, generateStructuredStep, isStructuredStep, listElements, renderElementsMarkdown } from '@/lib/elements';
+import { StructuredElement, StructuredStepKey, createDefaultCaptureSpaces, createDefaultOfferSpaces, generateStructuredStep, isStructuredStep, listElements, renderElementsMarkdown } from '@/lib/elements';
+import { generateOffresStep } from '@/lib/offres';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string }> };
 
@@ -123,10 +124,16 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
   try {
     const structured = isStructuredStep(stepKey);
     let dataElementsJson: string | undefined;
-    const artifacts: { content: string; images?: GeneratedImage[]; elements?: StructuredElement[]; apiError?: string } =
-      structured
-        ? await generateStructuredStep(stepKey as StructuredStepKey, toAiContext(request), previous)
-        : await generateStepArtifacts(stepKey, toAiContext(request), previous);
+    const artifacts: { content: string; images?: GeneratedImage[]; elements?: StructuredElement[]; apiError?: string; warning?: string } =
+      stepKey === 'offres'
+        ? await generateOffresStep(
+            { ...toAiContext(request), services: request.services },
+            previous,
+            avatarElements,
+          )
+        : structured
+          ? await generateStructuredStep(stepKey as StructuredStepKey, toAiContext(request), previous)
+          : await generateStepArtifacts(stepKey, toAiContext(request), previous);
 
     // Étapes structurées : les éléments sont la source de vérité.
     if (structured) {
@@ -149,6 +156,9 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
             source: 'agent',
           })),
         });
+      } else if (stepKey === 'offres') {
+        // OFFRES : un espace par avatar même si l'IA n'a rien renvoyé.
+        await createDefaultOfferSpaces(id);
       } else if (stepKey === 'captures') {
         // CAPTURES : une architecture par offre même si l'IA n'a rien renvoyé.
         await createDefaultCaptureSpaces(id);
@@ -207,7 +217,7 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
       },
     });
 
-    return NextResponse.json({ step: updated, invalidated });
+    return NextResponse.json({ step: updated, invalidated, warning: artifacts.warning, apiError: artifacts.apiError });
   } catch (error: any) {
     await prisma.aiRun.update({
       where: { id: aiRun.id },

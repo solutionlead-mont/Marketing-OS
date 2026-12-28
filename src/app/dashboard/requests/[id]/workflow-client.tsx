@@ -304,7 +304,10 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     if (Array.isArray(data.invalidated) && data.invalidated.length) {
       setCascadeWarning(data.invalidated);
     }
-    setNotice('Contenu généré automatiquement. Vous pouvez le modifier puis valider.');
+    const parts = ['Contenu généré automatiquement. Vous pouvez le modifier puis valider.'];
+    if (data.apiError) parts.push(`⚠️ ${data.apiError}`);
+    if (data.warning) parts.push(`⚠️ ${data.warning}`);
+    setNotice(parts.join(' '));
     // refresh but keep selection on same step
     const [reqRes, stepsRes] = await Promise.all([
       fetch(`/api/requests/${id}`),
@@ -698,6 +701,18 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   stepKey={current.stepKey}
                   locked={locked || busy !== null}
                   onChanged={(inv) => void handleElementsChanged(inv)}
+                  title={
+                    current.stepKey === 'offres'
+                      ? 'Offres par avatar (O-xx)'
+                      : current.stepKey === 'captures'
+                        ? 'Architectures de capture (CAP-xx)'
+                        : 'Publicités (AD-xx)'
+                  }
+                  subtitle={
+                    current.stepKey === 'offres'
+                      ? 'Une offre par fiche avatar ciblée (AV-xx), dérivée de ses hésitations. Chaque offre a un ID stable (O-01, O-02…) et peut être supprimée. Laissez vides les composants non pertinents.'
+                      : undefined
+                  }
                 />
               )}
               <div className="flex items-center justify-between gap-3">

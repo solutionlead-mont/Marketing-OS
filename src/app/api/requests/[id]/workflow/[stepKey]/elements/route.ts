@@ -4,32 +4,15 @@ import { prisma } from '@/lib/prisma';
 import {
   ELEMENT_CONFIGS,
   ElementStepKey,
+  applyOffresDefaults,
   applyProfileDefaults,
-  isFieldVisible,
+  cleanElementData,
   hasElements,
   listElements,
   syncStepContentFromElements,
 } from '@/lib/elements';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string }> };
-
-/** Nettoyage : seuls les champs autorisés et visibles, valeurs non vides. */
-function cleanData(stepKey: ElementStepKey, raw: Record<string, unknown>): Record<string, unknown> {
-  const cfg = ELEMENT_CONFIGS[stepKey];
-  const cleaned: Record<string, unknown> = {};
-  for (const f of cfg.fields) {
-    const value = raw[f.key];
-    if (value === undefined || value === null || value === '') continue;
-    cleaned[f.key] = f.type === 'list'
-      ? (Array.isArray(value) ? value : String(value).split(/[,;]+/)).map((v) => String(v).trim()).filter(Boolean)
-      : String(value).trim();
-  }
-  // Champs conditionnels non visibles (ex. réservation d'un Facebook Lead Form) : ignorés.
-  for (const f of cfg.fields) {
-    if (f.visibleWhen && !isFieldVisible(f, cleaned)) delete cleaned[f.key];
-  }
-  return cleaned;
-}
 
 /** GET — liste les éléments structurés de l'étape. */
 export async function GET(_req: NextRequest, { params }: Ctx) {
@@ -62,7 +45,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   while (used.includes(`${cfg.prefix}-${String(n).padStart(2, '0')}`)) n++;
   const stableId = `${cfg.prefix}-${String(n).padStart(2, '0')}`;
 
-  const cleaned = cleanData(stepKey, data);
+  const cleaned = cleanElementData(stepKey, data);
   // Captures : « Offre ciblée » = entrée par défaut du numéro de l'élément (CAP-03 → O-03),
   // appliquée AVANT le contrôle de vide pour qu'un ajout vierge crée bien l'espace.
   if (stepKey === 'captures' && !cleaned.offreCible) {
@@ -72,6 +55,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   // Avatars : Service ciblé (AV-03 → S-03) + Langue, même logique « avant le vide ».
   if (stepKey === 'profile') {
     Object.assign(cleaned, await applyProfileDefaults(id, stableId, cleaned));
+  }
+  // Offres : « Avatar ciblé » aligné sur le numéro de l'élément (O-03 → AV-03).
+  if (stepKey === 'offres') {
+    Object.assign(cleaned, await applyOffresDefaults(id, stableId, cleaned));
   }
   if (!Object.keys(cleaned).length) return NextResponse.json({ error: 'Élément vide' }, { status: 400 });
 
