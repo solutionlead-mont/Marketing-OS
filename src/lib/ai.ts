@@ -12,7 +12,7 @@ export type GeneratedImage = {
   components: string[];
   prompt: string;
   url: string;
-  provider: 'higgsfield' | 'demo';
+  provider: 'openai' | 'higgsfield' | 'demo';
 };
 
 export type StepArtifacts = {
@@ -327,6 +327,42 @@ function buildImagePrompt(
   return `${concept.image_prompt}\n\nIMPORTANT: l’image generated doit contenir et afficher visuellement ces composants: ${components}. Utilise une mise en page publicitaire propre, avec des zones de texte lisibles. N’ajoute pas de texte unrelated.`;
 }
 
+async function callOpenAIImage(prompt: string) {
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) throw new Error('Clé OpenAI manquante (OPENAI_API_KEY)');
+
+  const model = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2.6-flare';
+  const res = await fetch('https://api.openai.com/v1/images/generations', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      prompt: prompt.slice(0, 4000),
+      size: '1536x1024',
+      n: 1,
+    }),
+    signal: AbortSignal.timeout(180000),
+  });
+
+  const bodyText = await res.text();
+  if (!res.ok) throw new Error(`OpenAI Images API ${res.status}: ${bodyText.slice(0, 300)}`);
+
+  let body: any;
+  try {
+    body = JSON.parse(bodyText);
+  } catch {
+    throw new Error('OpenAI Images API : réponse illisible');
+  }
+
+  const b64 = body?.data?.[0]?.b64_json;
+  if (!b64) throw new Error('OpenAI Images API : aucune image retournée');
+
+  return { base64: b64, mime: 'image/png' };
+}
+
 async function callHiggsfieldImage(prompt: string) {
   // Credentials Higgsfield : format « API_KEY_ID:API_KEY_SECRET ».
   const cred = process.env.HIGGSFIELD_API_KEY || process.env.HEX_API_KEY;
@@ -493,16 +529,26 @@ export async function generateStepArtifacts(
   for (const concept of concepts) {
     const finalPrompt = buildImagePrompt(concept, request);
     let base64: { data: string; mime: string } | null = null;
-    let provider: 'higgsfield' | 'demo' = 'demo';
-    let imageError: string | undefined;
+    let provider: 'openai' | 'higgsfield' | 'demo' = 'demo';
+    const imageErrors: string[] = [];
 
-    if (process.env.HIGGSFIELD_API_KEY || process.env.HEX_API_KEY) {
+    if (process.env.OPENAI_API_KEY) {
+      try {
+        const generated = await callOpenAIImage(finalPrompt);
+        base64 = { data: generated.base64, mime: generated.mime };
+        provider = 'openai';
+      } catch (error: any) {
+        imageErrors.push(error?.message || 'Erreur OpenAI Images inconnue');
+      }
+    }
+
+    if (!base64 && (process.env.HIGGSFIELD_API_KEY || process.env.HEX_API_KEY)) {
       try {
         const generated = await callHiggsfieldImage(finalPrompt);
         base64 = { data: generated.base64, mime: generated.mime };
         provider = 'higgsfield';
       } catch (error: any) {
-        imageError = error?.message || 'Erreur Higgsfield inconnue';
+        imageErrors.push(error?.message || 'Erreur Higgsfield inconnue');
       }
     }
 
@@ -516,8 +562,8 @@ export async function generateStepArtifacts(
       url,
       provider,
     });
-    if (imageError) {
-      images[images.length - 1].objective = `${concept.objective} — secours (${truncate(imageError, 120)})`;
+    if (imageErrors.length > 0) {
+      images[images.length - 1].objective = `${concept.objective} — secours (${truncate(imageErrors.join(' | '), 180)})`;
     }
   }
 

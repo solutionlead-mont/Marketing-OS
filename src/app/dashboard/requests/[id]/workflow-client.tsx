@@ -57,7 +57,7 @@ type GeneratedImage = {
   components: string[];
   prompt: string;
   url: string;
-  provider: 'higgsfield' | 'demo';
+  provider: 'openai' | 'higgsfield' | 'demo';
 };
 
 const statusLabel: Record<StepStatus, string> = {
@@ -925,8 +925,14 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                           <div className="p-4">
                             <div className="flex items-center justify-between gap-2">
                               <p className="font-semibold text-slate-900">{image.name}</p>
-                              <span className={`text-[11px] px-2 py-0.5 rounded-full border ${image.provider === 'higgsfield' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                                {image.provider === 'higgsfield' ? 'Higgsfield' : 'Visuel de secours'}
+                              <span className={`text-[11px] px-2 py-0.5 rounded-full border ${
+                                image.provider === 'openai'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : image.provider === 'higgsfield'
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}>
+                                {image.provider === 'openai' ? 'OpenAI' : image.provider === 'higgsfield' ? 'Higgsfield' : 'Visuel de secours'}
                               </span>
                             </div>
                             <p className="text-sm text-slate-600 mt-1 leading-6">{image.objective}</p>
