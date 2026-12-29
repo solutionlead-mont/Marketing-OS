@@ -8,7 +8,8 @@ import { cascadeInvalidation, createStepVersion } from '@/lib/versions';
 import { StructuredElement, StructuredStepKey, createDefaultCaptureSpaces, createDefaultOfferSpaces, generateStructuredStep, isStructuredStep, listElements, renderElementsMarkdown } from '@/lib/elements';
 import { generateOffresStep, persistGeneratedOffres } from '@/lib/offres';
 import { loadOfferStudy } from '@/lib/offer-study';
-import { offreControleValide, renderOffresDocument } from '@/lib/offer-document';
+import { offreControleMessage, offreControleValide, renderOffresDocument } from '@/lib/offer-document';
+import { captureControleValide, loadCaptureStudy, runCapturesGeneration } from '@/lib/capture-study';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string }> };
 
@@ -43,7 +44,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       const { state } = await loadOfferStudy(id);
       if (!offreControleValide(state.controleFinal)) {
         return NextResponse.json(
-          { error: 'Validation bloquée : le contrôle final doit répondre OUI aux questions 1, 2, 5, 6 et 7.' },
+          { error: offreControleMessage(state.controleFinal) },
+          { status: 400 },
+        );
+      }
+    }
+    if (stepKey === 'captures') {
+      const { state } = await loadCaptureStudy(id);
+      if (!captureControleValide(state.controleFinal)) {
+        return NextResponse.json(
+          { error: 'Validation bloquée : les 10 questions du contrôle final des captures doivent répondre OUI.' },
           { status: 400 },
         );
       }
@@ -69,7 +79,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
   let invalidated: { stepKey: string; title: string; stepOrder: number }[] = [];
   if (contentChanged) {
-    const studyJson = stepKey === 'offres' ? JSON.stringify((await loadOfferStudy(id)).state) : undefined;
+    const studyJson =
+      stepKey === 'offres'
+        ? JSON.stringify((await loadOfferStudy(id)).state)
+        : stepKey === 'captures'
+          ? JSON.stringify((await loadCaptureStudy(id)).state)
+          : undefined;
     await createStepVersion(id, stepKey, { ...updated, studyJson }, validate ? 'manual' : versionSource, session.id);
 
     // Une étape validée est modifiée → les étapes suivantes validées repassent
@@ -162,6 +177,28 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
         data: { status: 'DONE', output: artifacts.apiError ? `${saved.content}\n\n> ⚠️ ${artifacts.apiError}` : saved.content },
       });
       return NextResponse.json({ step: updated, invalidated, warning: artifacts.warning, apiError: artifacts.apiError });
+    }
+
+    // CAPTURES : génère uniquement les architectures manquantes, sans relancer
+    // les architectures existantes ni écraser les champs modifiés à la main.
+    if (stepKey === 'captures') {
+      const result = await runCapturesGeneration(id, session.id, 'initial', {});
+      const updated = await prisma.workflowStep.update({
+        where: { requestId_stepKey: { requestId: id, stepKey } },
+        data: { humanNotes: null },
+      });
+      await prisma.aiRun.update({
+        where: { id: aiRun.id },
+        data: { status: 'DONE', output: JSON.stringify(result) },
+      });
+      return NextResponse.json({
+        step: updated,
+        invalidated: result.invalidated || [],
+        warning: result.warning,
+        apiError: result.apiError,
+        skipped: result.skipped,
+        createdCount: result.createdCount,
+      });
     }
 
     artifacts = structured

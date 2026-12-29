@@ -2,13 +2,22 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+type ObjectItemField = {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'select' | 'checkbox';
+  options?: string[];
+};
+
 type ElementField = {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants';
+  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants' | 'objects';
   placeholder?: string;
   options?: string[];
   component?: { prefix: string };
+  templateKeys?: string[];
+  itemFields?: ObjectItemField[];
   visibleWhen?: { key: string; is: string };
 };
 
@@ -61,7 +70,7 @@ function dataToDraft(fields: ElementField[], data: Obj): Draft {
     const v = data[f.key];
     draft[f.key] = f.type === 'repeatable' || f.type === 'list'
       ? (Array.isArray(v) ? v.map(String) : [])
-      : f.type === 'localized' || f.type === 'components' || f.type === 'variants'
+      : f.type === 'localized' || f.type === 'components' || f.type === 'variants' || f.type === 'objects'
         ? (v === undefined || v === null ? (f.type === 'localized' ? {} : []) : v)
         : v === undefined || v === null ? '' : String(v);
   }
@@ -77,10 +86,10 @@ function draftToData(fields: ElementField[], draft: Draft): Obj {
       if (list.length) data[f.key] = list;
       continue;
     }
-    if (f.type === 'localized' || f.type === 'components' || f.type === 'variants') {
+    if (f.type === 'localized' || f.type === 'components' || f.type === 'variants' || f.type === 'objects') {
       if (f.type === 'localized' && v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v as Obj).length) {
         data[f.key] = v;
-      } else if ((f.type === 'components' || f.type === 'variants') && Array.isArray(v) && v.length) {
+      } else if ((f.type === 'components' || f.type === 'variants' || f.type === 'objects') && Array.isArray(v) && v.length) {
         data[f.key] = v;
       }
       continue;
@@ -99,6 +108,7 @@ function elementTitle(el: StructuredElement): string {
   const first = loc ? (loc.Français || loc.Anglais || Object.values(loc)[0]) : null;
   const nom = first && typeof first === 'object' && !Array.isArray(first) ? (first as Obj).nomOffre : null;
   const t = (Array.isArray(nom) ? nom[0] : nom) ||
+    (d.codeArchitecture ? `${d.codeArchitecture} · ${d.type || 'Architecture'}` : '') ||
     d.numeroOffre || d.messageGlobal || d.nom || d.titre || d.probleme || d.headlineOptin || d.statement ||
     (el.stableId.startsWith('O-') && Array.isArray(d.avatarsCibles) ? `Offre pour ${(d.avatarsCibles as string[]).join(', ')}` : '') ||
     (d.offreCible ? `Capture ${d.offreCible}` : '') ||
@@ -135,6 +145,28 @@ function renderStructuredReadonly(field: ElementField, value: unknown) {
           </div>
         ))}
       </div>
+    );
+  }
+  if (field.type === 'objects') {
+    if (!Array.isArray(value) || !value.length) return '—';
+    return (
+      <ul className="space-y-2">
+        {(value as Obj[]).map((item, i) => (
+          <li key={i} className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 space-y-0.5">
+            <div className="flex flex-wrap gap-2 font-semibold text-indigo-700">
+              {item.langue ? <span>{String(item.langue)}</span> : null}
+              {item.champ ? <span>{String(item.champ)}</span> : null}
+              {item.texte ? <span className="font-normal text-slate-800">{String(item.texte)}</span> : null}
+            </div>
+            {Object.entries(item).filter(([k]) => !['langue', 'champ', 'texte'].includes(k)).map(([k, v]) => (
+              <p key={k} className="whitespace-pre-wrap">
+                <span className="font-medium text-slate-500">{k} : </span>
+                {typeof v === 'boolean' ? (v ? 'Oui' : 'Non') : Array.isArray(v) ? v.join(' | ') : String(v ?? '')}
+              </p>
+            ))}
+          </li>
+        ))}
+      </ul>
     );
   }
   if (field.type === 'components' || field.type === 'variants') {
@@ -306,12 +338,12 @@ export default function ElementsPanel({
         return (
           <div key={f.key} className="grid grid-cols-[160px_1fr] gap-2 text-sm">
             <dt className="text-slate-500 font-medium">{f.label}</dt>
-            <dd className={`text-slate-800 ${['textarea', 'repeatable', 'localized', 'components', 'variants'].includes(f.type) ? 'whitespace-pre-wrap' : ''}`}>
+            <dd className={`text-slate-800 ${['textarea', 'repeatable', 'localized', 'components', 'variants', 'objects'].includes(f.type) ? 'whitespace-pre-wrap' : ''}`}>
               {f.type === 'file' && typeof v === 'string' && v ? (
                 <a href={v} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Voir le document PDF</a>
               ) : f.type === 'repeatable' && Array.isArray(v) ? (
                 <ul className="list-disc pl-4 space-y-1">{(v as unknown[]).map((item, i) => <li key={i}>{String(item)}</li>)}</ul>
-              ) : ['localized', 'components', 'variants'].includes(f.type) ? (
+              ) : ['localized', 'components', 'variants', 'objects'].includes(f.type) ? (
                 renderStructuredReadonly(f, v)
               ) : (
                 displayValue(f, v)
@@ -367,6 +399,77 @@ export default function ElementsPanel({
               </div>
             );
           })}
+        </div>
+      );
+    }
+
+    if (f.type === 'objects') {
+      const list: Obj[] = Array.isArray(raw) ? (raw as Obj[]) : [];
+      const itemFields = f.itemFields || [];
+      const updateItem = (i: number, patch: Obj) =>
+        onChange(f.key, list.map((item, j) => (j === i ? { ...item, ...patch } : item)));
+      const removeItem = (i: number) => onChange(f.key, list.filter((_, j) => j !== i));
+      return (
+        <div className="space-y-2">
+          {list.map((item, i) => (
+            <div key={i} className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-indigo-700">
+                  {String(item.langue || item.champ || item.texte || '').slice(0, 60) || `#${i + 1}`}
+                </span>
+                <button type="button" onClick={() => removeItem(i)} className="text-xs text-red-600 hover:underline">Supprimer</button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {itemFields.map((sub) => {
+                  const rawVal = item[sub.key];
+                  const strVal = Array.isArray(rawVal) ? rawVal.map(String).join(' | ') : rawVal === undefined || rawVal === null ? '' : String(rawVal);
+                  const setVal = (v: unknown) => updateItem(i, { [sub.key]: sub.key === 'options' ? (String(v).split('|').map((s) => s.trim()).filter(Boolean)) : v });
+                  if (sub.type === 'checkbox') {
+                    return (
+                      <label key={sub.key} className="flex items-center gap-2 text-xs text-slate-700">
+                        <input type="checkbox" checked={rawVal === true} onChange={(e) => setVal(e.target.checked)} />
+                        {sub.label}
+                      </label>
+                    );
+                  }
+                  if (sub.type === 'select') {
+                    return (
+                      <div key={sub.key}>
+                        <label className="field-label !text-xs">{sub.label}</label>
+                        <select className="input-modern !text-xs" value={strVal} onChange={(e) => setVal(e.target.value)}>
+                          <option value="">— Choisir —</option>
+                          {(sub.options || []).map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                        </select>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={sub.key}>
+                      <label className="field-label !text-xs">{sub.label}</label>
+                      {sub.type === 'textarea' ? (
+                        <textarea className="input-modern !min-h-[60px] !text-xs" value={strVal} onChange={(e) => setVal(e.target.value)} />
+                      ) : (
+                        <input className="input-modern !text-xs" value={strVal} onChange={(e) => setVal(e.target.value)} />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              const blank: Obj = {};
+              for (const sub of itemFields) {
+                blank[sub.key] = sub.type === 'checkbox' ? false : '';
+              }
+              onChange(f.key, [...list, blank]);
+            }}
+            className="btn-secondary !py-1 !px-2.5 !text-xs"
+          >
+            + Ajouter une entrée
+          </button>
         </div>
       );
     }
@@ -469,7 +572,7 @@ export default function ElementsPanel({
     <div className="mt-3 space-y-3">
       {fields.filter((f) => isFieldVisible(f, values)).map((f) => {
         const current = values[f.key];
-        if (['localized', 'components', 'variants'].includes(f.type)) {
+        if (['localized', 'components', 'variants', 'objects'].includes(f.type)) {
           return (
             <div key={f.key}>
               <label className="field-label">{f.label}</label>

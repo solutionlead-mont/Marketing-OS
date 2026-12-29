@@ -167,12 +167,37 @@ export async function restoreStepVersion(
     }
   }
 
+  // État de l'étude des captures restauré (signatures des offres, avertissement).
+  if (stepKey === 'captures' && studyJson) {
+    try {
+      const s = JSON.parse(studyJson);
+      await prisma.captureStudyState.upsert({
+        where: { requestId },
+        create: {
+          requestId,
+          inputSignature: String(s.inputSignature || ''),
+          offerSignatures: JSON.stringify(s.offerSignatures || {}),
+          controleJson: JSON.stringify(s.controleFinal || {}),
+          warning: s.warning ? String(s.warning) : null,
+        },
+        update: {
+          inputSignature: String(s.inputSignature || ''),
+          offerSignatures: JSON.stringify(s.offerSignatures || {}),
+          controleJson: JSON.stringify(s.controleFinal || {}),
+          warning: s.warning ? String(s.warning) : null,
+        },
+      });
+    } catch {
+      studyJson = null;
+    }
+  }
+
   // Éléments restaurés : le contenu est re-dérivé des éléments (cohérence garantie,
   // même si la version provient d'une sauvegarde manuelle au contenu obsolète).
-  // Exceptions « profile » et « offres » : le contenu de la version inclut l'étude
-  // (marché / concurrentielle) et reste la référence.
+  // Exceptions « profile », « offres » et « captures » : le contenu de la version
+  // inclut l'étude associée et reste la référence.
   let content = version.content;
-  if (elementsRestored && stepKey !== 'profile' && stepKey !== 'offres') {
+  if (elementsRestored && stepKey !== 'profile' && stepKey !== 'offres' && stepKey !== 'captures') {
     try {
       const els = await listElements(requestId, stepKey as StructuredStepKey);
       if (els.length) content = renderElementsMarkdown(stepKey as StructuredStepKey, els);

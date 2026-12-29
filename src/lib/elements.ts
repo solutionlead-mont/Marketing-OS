@@ -22,13 +22,22 @@ export function hasElements(stepKey: string): stepKey is ElementStepKey {
   return (ELEMENT_STEP_KEYS as readonly string[]).includes(stepKey);
 }
 
+export type ObjectItemField = {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'select' | 'checkbox';
+  options?: string[];
+};
+
 export type ElementField = {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants';
+  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants' | 'objects';
   placeholder?: string;
   options?: string[]; // pour select
   component?: { prefix: string }; // pour components (GA / BO / LM / RA / UR)
+  templateKeys?: string[]; // clés suggérées pour un champ localized / objet
+  itemFields?: ObjectItemField[]; // définition des champs d'un élément de type 'objects'
   visibleWhen?: { key: string; is: string }; // affiché seulement si la valeur d'un autre champ correspond
 };
 
@@ -177,23 +186,68 @@ export const ELEMENT_CONFIGS: Record<ElementStepKey, ElementConfig> = {
     singular: 'Architecture de capture',
     plural: 'Captures',
     fields: [
-      { key: 'offreCible', label: 'Offre ciblée', type: 'text', placeholder: 'O-01' },
-      { key: 'type', label: 'Type d’architecture', type: 'select', options: ['Facebook Lead Form', 'Tunnel de vente'] },
-      { key: 'questionsFormulaire', label: 'Questions du formulaire d’opt-in', type: 'list', placeholder: 'Nom, Email, Téléphone' },
-      { key: 'headlineOptin', label: 'Headline de l’opt-in', type: 'text', placeholder: 'Titre de la page / du formulaire' },
-      { key: 'bodyOptin', label: 'Body de l’opt-in', type: 'textarea', placeholder: 'Texte d’accompagnement de l’opt-in' },
-      { key: 'ctaOptin', label: 'CTA de l’opt-in', type: 'text', placeholder: 'Ex : Recevoir mon offre' },
-      { key: 'headlineReservation', label: 'Headline de la page de réservation', type: 'text', visibleWhen: { key: 'type', is: 'Tunnel de vente' } },
-      { key: 'bodyReservation', label: 'Body de la page de réservation', type: 'textarea', visibleWhen: { key: 'type', is: 'Tunnel de vente' } },
-      { key: 'ctaReservation', label: 'CTA de la page de réservation', type: 'text', visibleWhen: { key: 'type', is: 'Tunnel de vente' } },
-      { key: 'scriptVsl', label: 'Script de la VSL de la page de réservation', type: 'textarea', visibleWhen: { key: 'type', is: 'Tunnel de vente' } },
+      { key: 'codeArchitecture', label: '1. Identifiant de l’architecture', type: 'text', placeholder: 'CA-001' },
+      { key: 'numeroOffre', label: '2. Numéro de l’offre associée', type: 'text', placeholder: 'OF-001' },
+      { key: 'offreCible', label: 'Offre ciblée (ID stable)', type: 'text', placeholder: 'O-01' },
+      { key: 'langues', label: '3. Langue(s) de l’offre', type: 'select', options: ['Français', 'Anglais', 'Les deux'] },
+      { key: 'type', label: '4. Type d’architecture', type: 'select', options: ['Facebook Lead Form', 'Tunnel de vente'] },
+      { key: 'justification', label: '5. Justification stratégique (pourquoi ce parcours)', type: 'textarea', placeholder: 'Pourquoi cette architecture est adaptée à cette offre et à cet avatar' },
+      { key: 'comportementProspect', label: 'Comportement du prospect recherché', type: 'textarea', placeholder: 'Ce que l’on cherche à provoquer (contact rapide vs conviction / réservation)' },
+      { key: 'elementsOffre', label: 'Éléments de l’offre justifiant le choix', type: 'textarea' },
+      { key: 'avantagesLimites', label: 'Avantages et limites de ce parcours', type: 'textarea' },
+      {
+        key: 'contenuParLangue',
+        label: 'Textes par langue (Hook, opt-in, confirmation, booking page, VSL)',
+        type: 'localized',
+        templateKeys: [
+          'hook', 'headlineOptin', 'bodyOptin', 'ctaOptin', 'confirmation',
+          'headlineReservation', 'bodyReservation', 'ctaReservation', 'textesComplementaires',
+          'dureeVsl', 'texteParleVsl', 'suggestionsVisuellesVsl', 'momentsPreuvesVsl', 'momentCtaVsl',
+        ],
+      },
+      {
+        key: 'questionsFormulaire',
+        label: 'D. Questions de qualification du formulaire',
+        type: 'objects',
+        itemFields: [
+          { key: 'langue', label: 'Langue', type: 'select', options: ['Français', 'Anglais'] },
+          { key: 'texte', label: 'Texte de la question', type: 'text' },
+          { key: 'typeReponse', label: 'Type de réponse', type: 'select', options: ['Texte court', 'Choix unique', 'Choix multiple', 'Numérique', 'Date'] },
+          { key: 'options', label: 'Options (séparées par |)', type: 'text' },
+          { key: 'obligatoire', label: 'Obligatoire', type: 'checkbox' },
+          { key: 'objectif', label: 'Objectif de la question', type: 'text' },
+          { key: 'critereQualification', label: 'Critère de qualification', type: 'text' },
+        ],
+      },
+      {
+        key: 'coordonnees',
+        label: 'E. Champs de coordonnées & préremplissage Facebook',
+        type: 'objects',
+        itemFields: [
+          { key: 'champ', label: 'Champ', type: 'select', options: ['Nom', 'Email', 'Téléphone', 'Autre'] },
+          { key: 'obligatoire', label: 'Obligatoire', type: 'checkbox' },
+          { key: 'justification', label: 'Justification / nécessité', type: 'text' },
+          { key: 'preremplissage', label: 'Préremplissage Facebook', type: 'text' },
+        ],
+      },
+      { key: 'aConfirmer', label: 'Éléments [À CONFIRMER]', type: 'repeatable', placeholder: 'Information manquante à vérifier avant mise en ligne' },
+      { key: 'controleFinal', label: 'Contrôle final (10 questions : OUI / NON / À CONFIRMER)', type: 'repeatable', placeholder: '1. OUI — L’architecture correspond-elle à l’offre ?' },
+      { key: 'statutArchitecture', label: 'Statut de validation', type: 'select', options: ['Brouillon', 'À valider', 'Validée'] },
+      { key: 'sourceOffreVersion', label: 'Version de l’offre associée', type: 'text', placeholder: 'Signature de l’offre + date' },
+      { key: 'contexteSupplementaire', label: 'Contexte supplémentaire', type: 'textarea', placeholder: 'Notes, hypothèses, éléments [À CONFIRMER]' },
     ],
     aiSpec:
-      'UNE architecture de capture PAR offre (offreCible = "O-01", "O-02"... aligné sur le numéro de l’élément). ' +
-      'Chaque architecture a: offreCible, type ("Facebook Lead Form" ou "Tunnel de vente"), questionsFormulaire (liste), headlineOptin, bodyOptin, ctaOptin, ' +
-      'headlineReservation, bodyReservation, ctaReservation, scriptVsl. ' +
-      'Si type = "Facebook Lead Form": remplis les questions et l’opt-in (Hook/Body/CTA), et laisse headlineReservation/bodyReservation/ctaReservation/scriptVsl VIDES. ' +
-      'Si type = "Tunnel de vente": remplis l’opt-in complet ET la booking page (headline, body, CTA) avec le script de la VSL.',
+      'RÔLE : Architecte des captures. UNE architecture de capture PAR offre validée (offreCible = stableId "O-01", numeroOffre = "OF-001", codeArchitecture = "CA-001"…). ' +
+      'Choisis "Facebook Lead Form" OU "Tunnel de vente" selon l’offre et l’avatar : formulaire court si l’intérêt est rapide et la qualification courte ; tunnel si le service demande des explications, plusieurs bénéfices, une réservation ou une VSL. ' +
+      'NE CHOISIS PAS automatiquement le même type pour toutes les offres. Justifie dans justification, comportementProspect, elementsOffre et avantagesLimites. ' +
+      'contenuParLangue est un objet { "Français": {...}, "Anglais": {...} } avec des textes NATURELS par langue (jamais de traduction littérale, jamais « FR / EN ») : ' +
+      'Facebook Lead Form → hook, headlineOptin, bodyOptin, ctaOptin, confirmation ; ' +
+      'Tunnel de vente → les mêmes + headlineReservation, bodyReservation, ctaReservation, textesComplementaires, dureeVsl, texteParleVsl, suggestionsVisuellesVsl, momentsPreuvesVsl, momentCtaVsl. ' +
+      'Le script VSL suit l’ordre : 1 Hook, 2 Identification, 3 Problème, 4 Opportunité, 5 Solution, 6 Bénéfices, 7 Preuves, 8 Objections, 9 Transition, 10 CTA ; indique durée estimée, texte parlé, suggestions visuelles, moments de preuves et d’apparition du CTA. ' +
+      'questionsFormulaire : tableau d’objets {langue, texte, typeReponse, options, obligatoire, objectif, critereQualification} — simples, peu nombreuses, uniquement nécessaires. ' +
+      'coordonnees : tableau d’objets {champ, obligatoire, justification, preremplissage} — Nom/Email/Téléphone si justifié, tenir compte du préremplissage Facebook. ' +
+      'RÈGLES : respecter l’offre, le langage de l’avatar, les objections réellement identifiées ; ne RIEN inventer (preuve, résultat, témoignage, garantie, promesse non validée) ; marquer [À CONFIRMER] ce qui manque ; aucun formulaire surchargé. ' +
+      'contrôleFinal : 10 entrées « N. OUI|NON|À CONFIRMER — <question> » ; statutArchitecture = "À valider" tant que le contrôle n’est pas passé.',
   },
   redactions: {
     prefix: 'AD',
@@ -330,6 +384,10 @@ function normalizeObjectValue(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v === 'boolean') {
+      if (v) out[k] = true;
+      continue;
+    }
     const clean = Array.isArray(v)
       ? v.map((x) => String(x ?? '').trim()).filter(Boolean)
       : String(v ?? '').trim();
@@ -367,7 +425,7 @@ export function cleanElementData(stepKey: ElementStepKey, raw: Record<string, un
       } else if (typeof value === 'string' && value.trim()) {
         cleaned[f.key] = value.trim();
       }
-    } else if (f.type === 'components' || f.type === 'variants') {
+    } else if (f.type === 'components' || f.type === 'variants' || f.type === 'objects') {
       const list = normalizeObjectList(value);
       if (list.length) cleaned[f.key] = list;
     } else if (f.type === 'list' || f.type === 'repeatable') {
@@ -424,14 +482,27 @@ export async function applyOffresDefaults(
   return out;
 }
 
+/** Défauts serveur des architectures de capture (CA-001, OF-001, O-01…). */
+export function applyCapturesDefaults(stableId: string, data: ElementData): ElementData {
+  const out: ElementData = { ...data };
+  const n = parseInt(stableId.replace(/^CAP-/, ''), 10) || 1;
+  if (!out.codeArchitecture) out.codeArchitecture = `CA-${String(n).padStart(3, '0')}`;
+  if (!out.numeroOffre) out.numeroOffre = `OF-${String(n).padStart(3, '0')}`;
+  if (!out.offreCible) out.offreCible = `O-${String(n).padStart(2, '0')}`;
+  if (!out.langues) out.langues = 'Français';
+  if (!out.type) out.type = 'Facebook Lead Form';
+  if (!out.statutArchitecture) out.statutArchitecture = 'À valider';
+  return out;
+}
+
 function renderFieldValue(value: unknown, type: ElementField['type']): string | null {
   if (value === undefined || value === null || value === '') return null;
   if (Array.isArray(value)) {
     if (!value.length) return null;
-    if (type === 'repeatable' || type === 'components' || type === 'variants') {
+    if (type === 'repeatable' || type === 'components' || type === 'variants' || type === 'objects') {
       return `\n${value.map((v) => {
         if (v && typeof v === 'object' && !Array.isArray(v)) {
-          return `  - ${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(' ; ') : String(x ?? '')}`).join(' | ')}`;
+          return `  - ${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(' ; ') : typeof x === 'boolean' ? (x ? 'oui' : 'non') : String(x ?? '')}`).join(' | ')}`;
         }
         return `  - ${String(v)}`;
       }).join('\n')}`;
@@ -478,8 +549,16 @@ export function elementTitle(el: StructuredElement): string {
   const fromLocalized = firstLocalized && typeof firstLocalized === 'object' && !Array.isArray(firstLocalized)
     ? (firstLocalized as Record<string, unknown>).nomOffre
     : null;
+  const capLoc = d.contenuParLangue && typeof d.contenuParLangue === 'object' && !Array.isArray(d.contenuParLangue)
+    ? (d.contenuParLangue as Record<string, unknown>)
+    : null;
+  const capFirst = capLoc ? (capLoc.Français || capLoc.Anglais || Object.values(capLoc)[0]) : null;
+  const capHeadline = capFirst && typeof capFirst === 'object' && !Array.isArray(capFirst)
+    ? ((capFirst as Record<string, unknown>).headlineOptin || (capFirst as Record<string, unknown>).hook)
+    : null;
   const candidate =
     (Array.isArray(fromLocalized) ? fromLocalized[0] : fromLocalized) ||
+    capHeadline ||
     d.numeroOffre || d.messageGlobal || d.nom || d.titre || d.probleme || d.headlineOptin || d.statement || d.label || d.title ||
     (el.stableId.startsWith('O-') && Array.isArray(d.avatarsCibles) ? `Offre pour ${(d.avatarsCibles as string[]).join(', ')}` : '') ||
     (d.offreCible ? `Capture ${d.offreCible}` : '') ||
@@ -519,7 +598,7 @@ export function normalizeElements(
         } else if (typeof value === 'string' && String(value).trim()) {
           data[f.key] = String(value).trim();
         }
-      } else if (f.type === 'components' || f.type === 'variants') {
+      } else if (f.type === 'components' || f.type === 'variants' || f.type === 'objects') {
         const list = normalizeObjectList(value);
         if (list.length) data[f.key] = list;
       } else if (f.type === 'list' || f.type === 'repeatable') {
@@ -534,10 +613,8 @@ export function normalizeElements(
     }
     const stableId = forceStableId || nextStableId(taken, cfg.prefix);
     taken.push(stableId);
-    // Captures : « Offre ciblée » = entrée par défaut du numéro de l'élément (CAP-03 → O-03).
-    if (stepKey === 'captures' && !data.offreCible) {
-      data.offreCible = stableId.replace(/^CAP-/, 'O-');
-    }
+    // Captures : CA-001 / OF-001 / O-01 alignés sur le numéro de l'élément.
+    if (stepKey === 'captures') Object.assign(data, applyCapturesDefaults(stableId, data));
     // Offres : fallback de traçabilité si l'IA n'a pas fourni les avatars.
     if (stepKey === 'offres' && !data.avatarsCibles && !data.avatarCible) {
       data.avatarsCibles = [`AV-${stableId.replace(/^O-/, '')}`];
@@ -633,12 +710,14 @@ RÉPONSE OBLIGATOIRE — réponds UNIQUEMENT avec un objet JSON valide (sans tex
 Spécification des éléments (${cfg.plural}):
 ${cfg.aiSpec}
 
-Champs autorisés par élément : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key + (['repeatable', 'list'].includes(f.type) ? ' (tableau)' : ['localized', 'components', 'variants'].includes(f.type) ? ' (objet / tableau d’objets selon la spec)' : '')).join(', ')}.
+Champs autorisés par élément : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key + (['repeatable', 'list'].includes(f.type) ? ' (tableau)' : ['localized', 'components', 'variants', 'objects'].includes(f.type) ? ' (objet / tableau d’objets selon la spec)' : '')).join(', ')}.
 Ne produis PAS de champ "content" ni de "stableId" : les IDs et le rendu sont générés côté serveur.
 Contraintes de contenu : ${
     stepKey === 'offres'
       ? 'une offre par problème et segment, textes propres à chaque langue, aucune invention de prix/résultat/témoignage/capacité/condition,'
-      : 'écris en français,'
+      : stepKey === 'captures'
+        ? 'une architecture par offre validée, pas toujours le même type, textes naturels par langue, aucune invention de preuve/résultat/garantie/promesse,'
+        : 'écris en français,'
   } sois concret et spécifique au client, aucune banalité.`;
 
   if (!process.env.CLAUDE_API_KEY) {
@@ -729,7 +808,7 @@ ${siblings
 RÉPONSE OBLIGATOIRE — UNIQUEMENT un objet JSON valide:
 {"data":{...}}
 Champs autorisés : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key).join(', ')}.
-${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette fiche dans LA LANGUE de l'élément (« ${String(parseData(element.data).langue || 'Français')} »), en respectant les étiquettes de preuve [CITATION P-xx] / [TRADUCTION P-xx] / [RÉSUMÉ P-xx] / [HYPOTHÈSE] et en ne changeant ni le problème permanent, ni l'événement déclencheur, ni la langue.` : stepKey === 'offres' ? `Spec de l'offre : ${cfg.aiSpec}\nÉcris une offre par problème et segment, avec textes propres à chaque langue, sans inventer de prix, résultat, témoignage, capacité ou condition. Respecte les champs modifiés par l'humain indiqués ci-dessus : ne les écrase pas.` : 'Écris en français, concret et spécifique au client.'}`;
+${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette fiche dans LA LANGUE de l'élément (« ${String(parseData(element.data).langue || 'Français')} »), en respectant les étiquettes de preuve [CITATION P-xx] / [TRADUCTION P-xx] / [RÉSUMÉ P-xx] / [HYPOTHÈSE] et en ne changeant ni le problème permanent, ni l'événement déclencheur, ni la langue.` : stepKey === 'offres' ? `Spec de l'offre : ${cfg.aiSpec}\nÉcris une offre par problème et segment, avec textes propres à chaque langue, sans inventer de prix, résultat, témoignage, capacité ou condition. Respecte les champs modifiés par l'humain indiqués ci-dessus : ne les écrase pas.` : stepKey === 'captures' ? `Spec de l'architecture de capture : ${cfg.aiSpec}\nRespecte l'offre associée (${String(parseData(element.data).numeroOffre || '')} / ${String(parseData(element.data).offreCible || '')}), le type d'architecture, les langues, et ne change ni l'offre ciblée ni l'identifiant CA. Ne respecte que les champs non modifiés à la main par l'humain.` : 'Écris en français, concret et spécifique au client.'}`;
 
   let data: ElementData;
   try {
@@ -745,6 +824,7 @@ ${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette
     data = normalized.data;
     if (stepKey === 'profile') data = await applyProfileDefaults(requestId, element.stableId, data);
     if (stepKey === 'offres') data = await applyOffresDefaults(requestId, element.stableId, data);
+    if (stepKey === 'captures') data = applyCapturesDefaults(element.stableId, data);
     if (!Object.keys(data).length) throw new Error('Objet vide');
   } catch (error: any) {
     return { element: null, error: `Régénération impossible : ${error?.message || 'erreur IA'}` };
@@ -834,7 +914,7 @@ export async function createDefaultCaptureSpaces(requestId: string): Promise<Str
         stepKey: 'captures',
         stableId,
         order: i,
-        data: JSON.stringify({ offreCible: `O-${String(i + 1).padStart(2, '0')}`, type: 'Facebook Lead Form' }),
+        data: JSON.stringify(applyCapturesDefaults(stableId, { offreCible: `O-${String(i + 1).padStart(2, '0')}` })),
         status: 'A_VALIDER',
         source: 'agent',
       },
@@ -872,9 +952,9 @@ export async function syncStepContentFromElements(
     where: { requestId_stepKey: { requestId, stepKey } },
   });
 
-  // « profile » et « offres » : le contenu inclut l'étude (marché / concurrentielle)
+  // « profile », « offres » et « captures » : le contenu inclut l'étude associée
   // et n'est PAS uniquement dérivé des éléments (sauf surcharge explicite).
-  const deriveContent = stepKey !== 'profile' && stepKey !== 'offres';
+  const deriveContent = stepKey !== 'profile' && stepKey !== 'offres' && stepKey !== 'captures';
   let studyJson = options?.studyJson;
   let content = options?.content;
   if (content === undefined && stepKey === 'offres') {
@@ -886,6 +966,16 @@ export async function syncStepContentFromElements(
       content = renderOffresDocument(state, elements);
     } catch {
       content = step?.content || renderElementsMarkdown('offres', elements);
+    }
+  } else if (content === undefined && stepKey === 'captures') {
+    try {
+      const { loadCaptureStudy } = await import('@/lib/capture-study');
+      const { renderCapturesDocument } = await import('@/lib/capture-study');
+      const { state } = await loadCaptureStudy(requestId);
+      studyJson = JSON.stringify(state);
+      content = renderCapturesDocument(state, elements);
+    } catch {
+      content = step?.content || renderElementsMarkdown('captures', elements);
     }
   } else if (content === undefined) {
     content = deriveContent ? renderElementsMarkdown(stepKey, elements) : step?.content || '';

@@ -50,6 +50,20 @@ model Request {
   avatars             Avatar[]
   researchState       ResearchState?
   offerStudy          OfferStudyState?
+  captureStudy        CaptureStudyState?
+}
+
+// Étape 3 « Captures » : détection des offres ajoutées ou modifiées depuis la
+// première génération, sans jamais relancer tout le processus à chaque visite.
+model CaptureStudyState {
+  id              String   @id @default(cuid())
+  requestId       String   @unique
+  request         Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  inputSignature  String   @default("")
+  offerSignatures String   @default("{}") // JSON { "O-01": "<signature de l'offre>" }
+  controleJson    String   @default("{}") // JSON { "1": "OUI" | "NON" | "À CONFIRMER" }
+  warning         String?
+  updatedAt       DateTime @updatedAt
 }
 
 // Étape 2 « Offres » — plan de recherche concurrentielle, publicités importées

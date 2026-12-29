@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import {
   ELEMENT_CONFIGS,
   ElementStepKey,
+  applyCapturesDefaults,
   applyOffresDefaults,
   applyProfileDefaults,
   cleanElementData,
@@ -46,11 +47,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const stableId = `${cfg.prefix}-${String(n).padStart(2, '0')}`;
 
   const cleaned = cleanElementData(stepKey, data);
-  // Captures : « Offre ciblée » = entrée par défaut du numéro de l'élément (CAP-03 → O-03),
-  // appliquée AVANT le contrôle de vide pour qu'un ajout vierge crée bien l'espace.
-  if (stepKey === 'captures' && !cleaned.offreCible) {
-    cleaned.offreCible = stableId.replace(/^CAP-/, 'O-');
-    if (!cleaned.type) cleaned.type = 'Facebook Lead Form';
+  // Captures : CA-xxx / OF-xxx / O-xx alignés sur l'élément, appliqués AVANT
+  // le contrôle de vide pour qu'un ajout vierge crée bien l'espace.
+  if (stepKey === 'captures') {
+    Object.assign(cleaned, applyCapturesDefaults(stableId, cleaned));
   }
   // Avatars : Service ciblé (AV-03 → S-03) + Langue, même logique « avant le vide ».
   if (stepKey === 'profile') {

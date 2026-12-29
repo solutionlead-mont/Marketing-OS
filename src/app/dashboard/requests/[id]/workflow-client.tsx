@@ -6,6 +6,7 @@ import { WORKFLOW_STEPS } from '@/lib/workflow';
 import { companyLanguageLabel } from '@/lib/constants';
 import ElementsPanel from './elements-panel';
 import OffresStudyPanel from './offres-study-panel';
+import CapturesStudyPanel from './captures-study-panel';
 import ServicesEditor from './services-editor';
 
 const STRUCTURED_STEP_KEYS = ['offres', 'captures', 'redactions'];
@@ -277,6 +278,18 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     const step = list[selectedRef.current];
     if (step?.stepKey === 'offres') syncDraft(step);
   }, [id, syncDraft]);
+  const [capturesRevision, setCapturesRevision] = useState(0);
+  /** Rafraîchit le document de l'étape CAPTURES après une action du panneau. */
+  const refreshAfterCapturesStudy = useCallback(async (capturesRegenerated?: boolean) => {
+    if (capturesRegenerated) setCapturesRevision((v) => v + 1);
+    const res = await fetch(`/api/requests/${id}/workflow`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !mountedRef.current) return;
+    const list: Step[] = data.steps || [];
+    setSteps(list);
+    const step = list[selectedRef.current];
+    if (step?.stepKey === 'captures') syncDraft(step);
+  }, [id, syncDraft]);
 
   const load = useCallback(async (opts?: { selectIndex?: number }) => {
     if (!id) return;
@@ -394,11 +407,11 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
 
   // Auto-generate when a pending unlocked step is selected.
   // Exceptions : « Services & avatars » se déclenche au bouton « Démarrer une étude »,
-  // « Offres » est pilotée par son panneau d'étude concurrentielle (première ouverture).
+  // « Offres » et « Captures » sont pilotées par leur panneau (première ouverture).
   useEffect(() => {
     if (loading || busy || !current) return;
     if (current.status !== 'PENDING') return;
-    if (current.stepKey === 'profile' || current.stepKey === 'offres') return;
+    if (current.stepKey === 'profile' || current.stepKey === 'offres' || current.stepKey === 'captures') return;
     if (locked) return;
     const key = `${current.stepKey}:${current.status}`;
     if (autoKeyRef.current === key) return;
@@ -825,9 +838,22 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   onChanged={refreshAfterOffresStudy}
                 />
               )}
+              {current?.stepKey === 'captures' && !locked && (
+                <CapturesStudyPanel
+                  requestId={id}
+                  locked={locked || busy !== null}
+                  onChanged={refreshAfterCapturesStudy}
+                />
+              )}
               {isStructured && current && (
                 <ElementsPanel
-                  key={current.stepKey === 'offres' ? `offres-${offersRevision}` : current.stepKey}
+                  key={
+                    current.stepKey === 'offres'
+                      ? `offres-${offersRevision}`
+                      : current.stepKey === 'captures'
+                        ? `captures-${capturesRevision}`
+                        : current.stepKey
+                  }
                   requestId={id}
                   stepKey={current.stepKey}
                   locked={locked || busy !== null}
@@ -836,13 +862,15 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                     current.stepKey === 'offres'
                       ? 'Fiches Offres (OF-001…) + composants + messages & variantes'
                       : current.stepKey === 'captures'
-                        ? 'Architectures de capture (CAP-xx)'
+                        ? 'Architectures de capture (CA-001… / IDs stables CAP-xx)'
                         : 'Publicités (AD-xx)'
                   }
                   subtitle={
                     current.stepKey === 'offres'
                       ? 'Une offre par problème et segment (IDs stables O-xx conservés pour la traçabilité). Composants GA/BO/LM/RA/UR, Message global MG-001 et Variantes VA-001 : laissez vides les éléments non pertinents. Les champs modifiés à la main ne sont jamais écrasés.'
-                      : undefined
+                      : current.stepKey === 'captures'
+                        ? 'Une architecture par offre validée : textes par langue, questions de qualification, coordonnées, CTA, confirmation et (tunnel) les 2 pages + script VSL 10 étapes. Les champs modifiés à la main ne sont jamais écrasés.'
+                        : undefined
                   }
                 />
               )}
@@ -916,6 +944,10 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   >
                     {busy === 'research' ? 'Étude client en cours...' : '▶ Démarrer l’étude client (phases 1-4)'}
                   </button>
+                ) : current?.stepKey === 'captures' ? (
+                  <span className="text-xs text-slate-500">
+                    Utilisez « ↻ Vérifier les offres » ou « ↻ Régénérer » par architecture ci-dessus.
+                  </span>
                 ) : (
                   <button
                     onClick={() => current && generate(current.stepKey)}
@@ -955,6 +987,8 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   </span>
                 )}
               </div>
+              {/* Répété ici : le message du haut de page est hors écran quand on clique « Valider ». */}
+              {error && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{error}</p>}
 
               {versionsOpen && (
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">

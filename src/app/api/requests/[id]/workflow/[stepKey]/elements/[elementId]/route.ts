@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
+  applyCapturesDefaults,
   applyOffresDefaults,
   applyProfileDefaults,
   cleanElementData,
@@ -10,7 +11,8 @@ import {
   syncStepContentFromElements,
 } from '@/lib/elements';
 import { loadOfferStudy } from '@/lib/offer-study';
-import { offreControleValide } from '@/lib/offer-document';
+import { offreControleMessage, offreControleValide } from '@/lib/offer-document';
+import { captureControleValide, loadCaptureStudy } from '@/lib/capture-study';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string; elementId: string }> };
 
@@ -34,9 +36,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
   const cleaned = cleanElementData(stepKey, data);
   // Captures : défauts conservés même si l'édition vide tout (espace toujours exploitable).
-  if (stepKey === 'captures' && !cleaned.offreCible) {
-    cleaned.offreCible = element.stableId.replace(/^CAP-/, 'O-');
-    if (!cleaned.type) cleaned.type = 'Facebook Lead Form';
+  if (stepKey === 'captures') {
+    Object.assign(cleaned, applyCapturesDefaults(element.stableId, cleaned));
   }
   // Avatars : Service ciblé / Langue jamais perdus, même si l'édition vide tout.
   if (stepKey === 'profile') {
@@ -54,7 +55,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const { state } = await loadOfferStudy(id);
     if (!offreControleValide(state.controleFinal)) {
       return NextResponse.json(
-        { error: 'Statut « Validée » impossible : répondez OUI aux questions 1, 2, 5, 6 et 7 du contrôle final.' },
+        { error: offreControleMessage(state.controleFinal) },
+        { status: 400 },
+      );
+    }
+  }
+  if (stepKey === 'captures' && cleaned.statutArchitecture === 'Validée') {
+    const { state } = await loadCaptureStudy(id);
+    if (!captureControleValide(state.controleFinal)) {
+      return NextResponse.json(
+        { error: 'Statut « Validée » impossible : les 10 questions du contrôle final des captures doivent répondre OUI.' },
         { status: 400 },
       );
     }
