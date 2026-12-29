@@ -10,7 +10,8 @@ const ID = process.argv[2] || 'cmy1tc59l0001w3um7nhyni88';
 async function api(path, cookie, opts = {}) {
   const res = await fetch(`${BASE}${path}`, {
     ...opts,
-    signal: AbortSignal.timeout(900000),
+    // 4 appels Claude×~2-3 min : laisser une marge large au scénario complet.
+    signal: AbortSignal.timeout(1800000),
     headers: { 'content-type': 'application/json', cookie, ...(opts.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
