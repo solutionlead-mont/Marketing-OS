@@ -488,11 +488,15 @@ export default function OffresStudyPanel({
           })}
         </div>
         {(blocked.length > 0 || missing.length > 0) && (
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            {blocked.length
-              ? `Réponse NON ou À CONFIRMER aux questions bloquantes ${blocked.join(', ')}.`
-              : `Questions bloquantes encore à répondre : ${missing.join(', ')}.`}
-          </p>
+          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+            <p className="font-semibold">Il reste à régler avant « Valider cette étape » :</p>
+            <ul className="list-disc pl-5">
+              {BLOCKING.filter((k) => s?.controleFinal[k] !== 'OUI').map((k) => (
+                <li key={k}>Question {k} : {CONTROLE_QUESTIONS[Number(k) - 1]} Réponse actuelle : <b>{s?.controleFinal[k] || 'À CONFIRMER'}</b></li>
+              ))}
+            </ul>
+            <p>Répondez OUI si c’est vrai, sinon ajustez d’abord l’offre.</p>
+          </div>
         )}
       </div>
     </div>

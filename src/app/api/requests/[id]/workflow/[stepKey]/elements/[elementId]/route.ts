@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import {
   applyCapturesDefaults,
   applyOffresDefaults,
+  applyRedactionsDefaults,
   applyProfileDefaults,
   cleanElementData,
   diffHumanModifiedFields,
@@ -13,6 +14,7 @@ import {
 import { loadOfferStudy } from '@/lib/offer-study';
 import { offreControleMessage, offreControleValide } from '@/lib/offer-document';
 import { captureControleValide, loadCaptureStudy } from '@/lib/capture-study';
+import { loadRedactionStudy, redactionControleMessage, redactionControleValide, withAssembledVersion } from '@/lib/redaction-study';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string; elementId: string }> };
 
@@ -47,6 +49,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (stepKey === 'offres') {
     Object.assign(cleaned, await applyOffresDefaults(id, element.stableId, cleaned));
   }
+  // Rédactions : défauts conservés + version assemblée recalculée.
+  if (stepKey === 'redactions') {
+    Object.assign(cleaned, applyRedactionsDefaults(element.stableId, cleaned));
+    Object.assign(cleaned, withAssembledVersion(cleaned));
+  }
   if (!Object.keys(cleaned).length) return NextResponse.json({ error: 'Élément vide' }, { status: 400 });
 
   // Une offre ne peut passer « Validée » que si le contrôle final bloque tout
@@ -67,6 +74,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         { error: 'Statut « Validée » impossible : les 10 questions du contrôle final des captures doivent répondre OUI.' },
         { status: 400 },
       );
+    }
+  }
+  if (stepKey === 'redactions' && cleaned.statutPublicite === 'Validée') {
+    const { state } = await loadRedactionStudy(id);
+    if (!redactionControleValide(state.controleFinal)) {
+      return NextResponse.json({ error: redactionControleMessage(state.controleFinal) }, { status: 400 });
     }
   }
 

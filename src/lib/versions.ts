@@ -192,12 +192,40 @@ export async function restoreStepVersion(
     }
   }
 
+  // État de l'étude des rédactions restauré (signatures des couples, contrôle
+  // final 10 questions, compteurs de variantes H/B/C, avertissement).
+  if (stepKey === 'redactions' && studyJson) {
+    try {
+      const s = JSON.parse(studyJson);
+      await prisma.redactionStudyState.upsert({
+        where: { requestId },
+        create: {
+          requestId,
+          inputSignature: String(s.inputSignature || ''),
+          pairSignatures: JSON.stringify(s.pairSignatures || {}),
+          variantCounters: JSON.stringify(s.variantCounters || {}),
+          controleJson: JSON.stringify(s.controleFinal || {}),
+          warning: s.warning ? String(s.warning) : null,
+        },
+        update: {
+          inputSignature: String(s.inputSignature || ''),
+          pairSignatures: JSON.stringify(s.pairSignatures || {}),
+          variantCounters: JSON.stringify(s.variantCounters || {}),
+          controleJson: JSON.stringify(s.controleFinal || {}),
+          warning: s.warning ? String(s.warning) : null,
+        },
+      });
+    } catch {
+      studyJson = null;
+    }
+  }
+
   // Éléments restaurés : le contenu est re-dérivé des éléments (cohérence garantie,
   // même si la version provient d'une sauvegarde manuelle au contenu obsolète).
-  // Exceptions « profile », « offres » et « captures » : le contenu de la version
-  // inclut l'étude associée et reste la référence.
+  // Exceptions « profile », « offres », « captures » et « redactions » : le contenu
+  // de la version inclut l'étude associée et reste la référence.
   let content = version.content;
-  if (elementsRestored && stepKey !== 'profile' && stepKey !== 'offres' && stepKey !== 'captures') {
+  if (elementsRestored && stepKey !== 'profile' && stepKey !== 'offres' && stepKey !== 'captures' && stepKey !== 'redactions') {
     try {
       const els = await listElements(requestId, stepKey as StructuredStepKey);
       if (els.length) content = renderElementsMarkdown(stepKey as StructuredStepKey, els);

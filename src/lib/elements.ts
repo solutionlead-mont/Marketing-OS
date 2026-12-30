@@ -32,12 +32,13 @@ export type ObjectItemField = {
 export type ElementField = {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants' | 'objects';
+  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants' | 'objects' | 'numberedVariants';
   placeholder?: string;
   options?: string[]; // pour select
   component?: { prefix: string }; // pour components (GA / BO / LM / RA / UR)
   templateKeys?: string[]; // clés suggérées pour un champ localized / objet
   itemFields?: ObjectItemField[]; // définition des champs d'un élément de type 'objects'
+  variantKind?: 'H' | 'B' | 'C'; // préfixe numéroté pour 'numberedVariants'
   visibleWhen?: { key: string; is: string }; // affiché seulement si la valeur d'un autre champ correspond
 };
 
@@ -254,18 +255,87 @@ export const ELEMENT_CONFIGS: Record<ElementStepKey, ElementConfig> = {
     singular: 'Publicité',
     plural: 'Rédactions',
     fields: [
-      { key: 'platform', label: 'Plateforme', type: 'select', options: ['Facebook/Instagram', 'Google'] },
-      { key: 'offreCible', label: 'Offre ciblée', type: 'text', placeholder: 'O-01' },
-      { key: 'captureCible', label: 'Capture ciblée', type: 'text', placeholder: 'CAP-01' },
-      { key: 'titre', label: 'Titre', type: 'text', placeholder: 'Titre de la publicité' },
-      { key: 'textePrincipal', label: 'Texte principal', type: 'textarea', placeholder: 'Corps de la publicité' },
-      { key: 'cta', label: 'CTA', type: 'text', placeholder: 'Ex : En savoir plus' },
+      { key: 'numeroPublicite', label: '1. Numéro de la publicité', type: 'text', placeholder: 'RE-001' },
+      { key: 'numeroOffre', label: '2. Offre associée (OF)', type: 'text', placeholder: 'OF-001' },
+      { key: 'offreCible', label: 'Offre ciblée (ID stable)', type: 'text', placeholder: 'O-01' },
+      { key: 'codeArchitecture', label: '3. Capture (CA)', type: 'text', placeholder: 'CA-001' },
+      { key: 'captureCible', label: 'Architecture de capture (ID stable)', type: 'text', placeholder: 'CAP-01' },
+      { key: 'avatarCible', label: '4. Avatar ciblé', type: 'text', placeholder: 'AV-01' },
+      { key: 'messageUtilise', label: '5. Message utilisé', type: 'text', placeholder: 'MG-001 ou VA-001' },
+      { key: 'langue', label: '6. Langue (celle de l’avatar)', type: 'select', options: ['Français', 'Anglais'] },
+      { key: 'problemeCentral', label: '7. Problème central (un seul)', type: 'textarea' },
+      {
+        key: 'angle',
+        label: '8. Angle',
+        type: 'select',
+        options: [
+          'Conséquences', 'Frustration quotidienne', 'Erreur fréquente', 'Coût de l’inaction',
+          'Idée reçue', 'Mauvaise expérience passée', 'Déclencheur', 'Résultat souhaité',
+          'Méthode différenciante', 'Objection', 'Offre', 'Preuve',
+        ],
+      },
+      {
+        key: 'format',
+        label: '9. Format',
+        type: 'select',
+        options: ['Image statique', 'Vidéo courte', 'Vidéo explicative', 'Carrousel'],
+      },
+      { key: 'formatRaison', label: 'Raison du format', type: 'text' },
+      { key: 'hooks', label: '10. Hooks (RE-xxx-H1, H2…)', type: 'numberedVariants', variantKind: 'H' },
+      { key: 'bodies', label: '11. Bodies (RE-xxx-B1, B2…)', type: 'numberedVariants', variantKind: 'B' },
+      { key: 'ctas', label: '12. CTAs (RE-xxx-C1, C2…)', type: 'numberedVariants', variantKind: 'C' },
+      { key: 'combinaisonActive', label: '13. Combinaison active', type: 'text', placeholder: 'H1 + B1 + C1' },
+      { key: 'ideeVisuelle', label: '14. Idée visuelle (pour l’agent Images)', type: 'textarea' },
+      { key: 'textePrincipal', label: '15. Texte principal (P.P.S.)', type: 'textarea' },
+      {
+        key: 'titres',
+        label: '16. Titres (3 choix, 1 recommandé)',
+        type: 'objects',
+        itemFields: [
+          { key: 'texte', label: 'Titre', type: 'text' },
+          { key: 'recommande', label: 'Recommandé', type: 'checkbox' },
+        ],
+      },
+      {
+        key: 'descriptions',
+        label: '17. Descriptions (3 choix, 1 recommandée)',
+        type: 'objects',
+        itemFields: [
+          { key: 'texte', label: 'Description', type: 'text' },
+          { key: 'recommande', label: 'Recommandée', type: 'checkbox' },
+        ],
+      },
+      {
+        key: 'boutonMeta',
+        label: '18. Bouton Meta',
+        type: 'select',
+        options: ['En savoir plus', 'Obtenir un devis', 'S’inscrire', 'Réserver', 'Envoyer un message'],
+      },
+      { key: 'priorite', label: '19. Priorité', type: 'select', options: ['À lancer', 'Réserve'] },
+      { key: 'statutPublicite', label: '20. Statut', type: 'select', options: ['Brouillon', 'À valider', 'Validée'] },
+      { key: 'originePhrases', label: '21. Origine des phrases', type: 'repeatable', placeholder: 'champ de l’avatar / CITATION P-xx' },
+      { key: 'versionAssemblee', label: 'Version assemblée (combinaison active, prête à copier)', type: 'textarea' },
+      { key: 'voixTexteEcranPlan', label: 'Voix / texte à l’écran / plan (vidéo)', type: 'objects', itemFields: [
+        { key: 'element', label: 'Élément (Hook / Body / CTA)', type: 'text' },
+        { key: 'voix', label: 'Voix off', type: 'textarea' },
+        { key: 'texteEcran', label: 'Texte à l’écran', type: 'textarea' },
+        { key: 'plan', label: 'Plan / visuel', type: 'textarea' },
+      ] },
+      { key: 'volumeJustification', label: 'Justification du volume (couple avatar + offre)', type: 'textarea' },
+      { key: 'recommandationLancement', label: 'Publicités à lancer en premier (1 ou 2 + pourquoi)', type: 'textarea' },
+      { key: 'aCompleter', label: 'Éléments [À COMPLÉTER]', type: 'repeatable', placeholder: 'Information manquante' },
+      { key: 'controleFinal', label: 'Contrôle final (10 questions : OUI / NON)', type: 'repeatable', placeholder: '1. OUI — Une seule douleur ?' },
+      { key: 'contexteSupplementaire', label: 'Contexte supplémentaire', type: 'textarea' },
     ],
     aiSpec:
-      'Chaque publicité a: platform ("Facebook/Instagram" ou "Google"), offreCible (stableId de l’offre, ex "O-01"), ' +
-      'captureCible (stableId de l’architecture de capture, ex "CAP-01"), titre, textePrincipal, cta. ' +
-      'Respecte la traçabilité: chaque pub cite l’offre et la capture réellement employées. ' +
-      'Réponds avec au moins 2 publicités Facebook/Instagram et 1 Google.',
+      'RÔLE : Architecte publicitaire (framework Pain – Push – Solution). Pour chaque couple avatar + offre, au moins 2 publicités avec 2 angles réellement différents mais 1 seul problème central commun. ' +
+      'Créative enregistrée séparément : hooks (H1, H2, H3, H4 : 4 au départ), bodies (B1 : 1), ctas (C1 : 1), combinaisonActive "H1 + B1 + C1", ideeVisuelle. ' +
+      'Hook : nomme la douleur/situation, ne révèle pas la solution. Body : développe la MÊME douleur, fonctionne avec TOUS les hooks (ne commence pas par « c’est pourquoi » / « cela »). CTA : une seule action possible sur la capture liée. ' +
+      'Respecte les longueurs du format (Image statique : hook ≤6 mots et ≤50 caractères, body 1 ligne ≤10 mots, CTA 2–4 mots ; Vidéo courte / explicative / Carrousel selon le protocole). ' +
+      'Texte principal P.P.S. : 1–2 phrases Douleur, 1–2 Push, 1–2 Pont, 1–2 Solution, Transition + 4 bénéfices max (✅ + 5–7 mots), preuve [CONFIRMÉ] facultative, Rappel douleur + CTA. ' +
+      '3 titres + 1 recommandé, 3 descriptions + 1 recommandée, bouton Meta par défaut "En savoir plus" cohérent avec la capture. ' +
+      'Conformité Meta : parle de la situation, jamais d’une caractéristique personnelle sensible du lecteur ; rien de culpabilisant ; aucune preuve, garantie, prix, urgence ou rareté inventés ; [À COMPLÉTER] si info manquante. ' +
+      'Priorité [À lancer | Réserve], statutPublicite "À valider", originePhrases, volumeJustification, recommandationLancement (1–2 pubs), aCompleter, controleFinal (10 « N. OUI|NON — <question> »).',
   },
 };
 
@@ -425,7 +495,7 @@ export function cleanElementData(stepKey: ElementStepKey, raw: Record<string, un
       } else if (typeof value === 'string' && value.trim()) {
         cleaned[f.key] = value.trim();
       }
-    } else if (f.type === 'components' || f.type === 'variants' || f.type === 'objects') {
+    } else if (f.type === 'components' || f.type === 'variants' || f.type === 'objects' || f.type === 'numberedVariants') {
       const list = normalizeObjectList(value);
       if (list.length) cleaned[f.key] = list;
     } else if (f.type === 'list' || f.type === 'repeatable') {
@@ -495,11 +565,29 @@ export function applyCapturesDefaults(stableId: string, data: ElementData): Elem
   return out;
 }
 
+/** Défauts serveur des publicités (RE-001, AD-01, bouton Meta par défaut…). */
+export function applyRedactionsDefaults(stableId: string, data: ElementData): ElementData {
+  const out: ElementData = { ...data };
+  const n = parseInt(stableId.replace(/^AD-/, ''), 10) || 1;
+  if (!out.numeroPublicite) out.numeroPublicite = `RE-${String(n).padStart(3, '0')}`;
+  if (!out.numeroOffre) out.numeroOffre = `OF-${String(n).padStart(3, '0')}`;
+  if (!out.offreCible) out.offreCible = `O-${String(n).padStart(2, '0')}`;
+  if (!out.codeArchitecture) out.codeArchitecture = `CA-${String(n).padStart(3, '0')}`;
+  if (!out.captureCible) out.captureCible = `CAP-${String(n).padStart(2, '0')}`;
+  if (!out.langue) out.langue = 'Français';
+  if (!out.format) out.format = 'Image statique';
+  if (!out.boutonMeta) out.boutonMeta = 'En savoir plus';
+  if (!out.priorite) out.priorite = 'Réserve';
+  if (!out.statutPublicite) out.statutPublicite = 'À valider';
+  if (!out.combinaisonActive) out.combinaisonActive = 'H1 + B1 + C1';
+  return out;
+}
+
 function renderFieldValue(value: unknown, type: ElementField['type']): string | null {
   if (value === undefined || value === null || value === '') return null;
   if (Array.isArray(value)) {
     if (!value.length) return null;
-    if (type === 'repeatable' || type === 'components' || type === 'variants' || type === 'objects') {
+    if (type === 'repeatable' || type === 'components' || type === 'variants' || type === 'objects' || type === 'numberedVariants') {
       return `\n${value.map((v) => {
         if (v && typeof v === 'object' && !Array.isArray(v)) {
           return `  - ${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(' ; ') : typeof x === 'boolean' ? (x ? 'oui' : 'non') : String(x ?? '')}`).join(' | ')}`;
@@ -559,6 +647,9 @@ export function elementTitle(el: StructuredElement): string {
   const candidate =
     (Array.isArray(fromLocalized) ? fromLocalized[0] : fromLocalized) ||
     capHeadline ||
+    (d.numeroPublicite && el.stableId.startsWith('AD-')
+      ? `${d.numeroPublicite} · ${d.angle || 'Publicité'}${d.avatarCible ? ` · ${d.avatarCible}` : ''}`
+      : null) ||
     d.numeroOffre || d.messageGlobal || d.nom || d.titre || d.probleme || d.headlineOptin || d.statement || d.label || d.title ||
     (el.stableId.startsWith('O-') && Array.isArray(d.avatarsCibles) ? `Offre pour ${(d.avatarsCibles as string[]).join(', ')}` : '') ||
     (d.offreCible ? `Capture ${d.offreCible}` : '') ||
@@ -598,7 +689,7 @@ export function normalizeElements(
         } else if (typeof value === 'string' && String(value).trim()) {
           data[f.key] = String(value).trim();
         }
-      } else if (f.type === 'components' || f.type === 'variants' || f.type === 'objects') {
+      } else if (f.type === 'components' || f.type === 'variants' || f.type === 'objects' || f.type === 'numberedVariants') {
         const list = normalizeObjectList(value);
         if (list.length) data[f.key] = list;
       } else if (f.type === 'list' || f.type === 'repeatable') {
@@ -615,6 +706,8 @@ export function normalizeElements(
     taken.push(stableId);
     // Captures : CA-001 / OF-001 / O-01 alignés sur le numéro de l'élément.
     if (stepKey === 'captures') Object.assign(data, applyCapturesDefaults(stableId, data));
+    // Rédactions : RE-001 / CA-xxx / CAP-xx / bouton Meta par défaut.
+    if (stepKey === 'redactions') Object.assign(data, applyRedactionsDefaults(stableId, data));
     // Offres : fallback de traçabilité si l'IA n'a pas fourni les avatars.
     if (stepKey === 'offres' && !data.avatarsCibles && !data.avatarCible) {
       data.avatarsCibles = [`AV-${stableId.replace(/^O-/, '')}`];
@@ -710,14 +803,16 @@ RÉPONSE OBLIGATOIRE — réponds UNIQUEMENT avec un objet JSON valide (sans tex
 Spécification des éléments (${cfg.plural}):
 ${cfg.aiSpec}
 
-Champs autorisés par élément : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key + (['repeatable', 'list'].includes(f.type) ? ' (tableau)' : ['localized', 'components', 'variants', 'objects'].includes(f.type) ? ' (objet / tableau d’objets selon la spec)' : '')).join(', ')}.
+Champs autorisés par élément : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key + (['repeatable', 'list'].includes(f.type) ? ' (tableau)' : ['localized', 'components', 'variants', 'objects', 'numberedVariants'].includes(f.type) ? ' (objet / tableau d’objets selon la spec)' : '')).join(', ')}.
 Ne produis PAS de champ "content" ni de "stableId" : les IDs et le rendu sont générés côté serveur.
 Contraintes de contenu : ${
     stepKey === 'offres'
       ? 'une offre par problème et segment, textes propres à chaque langue, aucune invention de prix/résultat/témoignage/capacité/condition,'
       : stepKey === 'captures'
         ? 'une architecture par offre validée, pas toujours le même type, textes naturels par langue, aucune invention de preuve/résultat/garantie/promesse,'
-        : 'écris en français,'
+        : stepKey === 'redactions'
+          ? 'au moins 2 publicités par couple avatar + offre, 2 angles réellement différents et 1 seul problème central, hook/body/CTA séparés et numérotés, longueurs strictes, texte principal P.P.S., conformité Meta, aucune invention de preuve/prix/garantie,'
+          : 'écris en français,'
   } sois concret et spécifique au client, aucune banalité.`;
 
   if (!process.env.CLAUDE_API_KEY) {
@@ -808,7 +903,7 @@ ${siblings
 RÉPONSE OBLIGATOIRE — UNIQUEMENT un objet JSON valide:
 {"data":{...}}
 Champs autorisés : ${cfg.fields.filter((f) => f.type !== 'file').map((f) => f.key).join(', ')}.
-${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette fiche dans LA LANGUE de l'élément (« ${String(parseData(element.data).langue || 'Français')} »), en respectant les étiquettes de preuve [CITATION P-xx] / [TRADUCTION P-xx] / [RÉSUMÉ P-xx] / [HYPOTHÈSE] et en ne changeant ni le problème permanent, ni l'événement déclencheur, ni la langue.` : stepKey === 'offres' ? `Spec de l'offre : ${cfg.aiSpec}\nÉcris une offre par problème et segment, avec textes propres à chaque langue, sans inventer de prix, résultat, témoignage, capacité ou condition. Respecte les champs modifiés par l'humain indiqués ci-dessus : ne les écrase pas.` : stepKey === 'captures' ? `Spec de l'architecture de capture : ${cfg.aiSpec}\nRespecte l'offre associée (${String(parseData(element.data).numeroOffre || '')} / ${String(parseData(element.data).offreCible || '')}), le type d'architecture, les langues, et ne change ni l'offre ciblée ni l'identifiant CA. Ne respecte que les champs non modifiés à la main par l'humain.` : 'Écris en français, concret et spécifique au client.'}`;
+${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette fiche dans LA LANGUE de l'élément (« ${String(parseData(element.data).langue || 'Français')} »), en respectant les étiquettes de preuve [CITATION P-xx] / [TRADUCTION P-xx] / [RÉSUMÉ P-xx] / [HYPOTHÈSE] et en ne changeant ni le problème permanent, ni l'événement déclencheur, ni la langue.` : stepKey === 'offres' ? `Spec de l'offre : ${cfg.aiSpec}\nÉcris une offre par problème et segment, avec textes propres à chaque langue, sans inventer de prix, résultat, témoignage, capacité ou condition. Respecte les champs modifiés par l'humain indiqués ci-dessus : ne les écrase pas.` : stepKey === 'captures' ? `Spec de l'architecture de capture : ${cfg.aiSpec}\nRespecte l'offre associée (${String(parseData(element.data).numeroOffre || '')} / ${String(parseData(element.data).offreCible || '')}), le type d'architecture, les langues, et ne change ni l'offre ciblée ni l'identifiant CA. Ne respecte que les champs non modifiés à la main par l'humain.` : stepKey === 'redactions' ? `Spec de la publicité : ${cfg.aiSpec}\nRespecte le problème central, l'angle, le format et la langue (${String(parseData(element.data).langue || '')}), l'offre ${String(parseData(element.data).numeroOffre || '')} et la capture ${String(parseData(element.data).codeArchitecture || '')}. Ne change pas les promesses validées. Ne respecte que les champs non modifiés à la main par l'humain.` : 'Écris en français, concret et spécifique au client.'}`;
 
   let data: ElementData;
   try {
@@ -825,6 +920,7 @@ ${stepKey === 'profile' ? `Spec de la fiche avatar : ${cfg.aiSpec}\nÉcris cette
     if (stepKey === 'profile') data = await applyProfileDefaults(requestId, element.stableId, data);
     if (stepKey === 'offres') data = await applyOffresDefaults(requestId, element.stableId, data);
     if (stepKey === 'captures') data = applyCapturesDefaults(element.stableId, data);
+    if (stepKey === 'redactions') data = applyRedactionsDefaults(element.stableId, data);
     if (!Object.keys(data).length) throw new Error('Objet vide');
   } catch (error: any) {
     return { element: null, error: `Régénération impossible : ${error?.message || 'erreur IA'}` };
@@ -865,7 +961,7 @@ const WORKFLOW_AGENT_LABELS: Record<string, string> = {
   profile: 'Architecte de l’avatar client',
   offres: 'Architecte des offres',
   captures: 'Architecte des captures',
-  redactions: 'Agent responsable de la rédaction des publicités',
+  redactions: 'Architecte publicitaire',
 };
 
 /**
@@ -952,9 +1048,9 @@ export async function syncStepContentFromElements(
     where: { requestId_stepKey: { requestId, stepKey } },
   });
 
-  // « profile », « offres » et « captures » : le contenu inclut l'étude associée
-  // et n'est PAS uniquement dérivé des éléments (sauf surcharge explicite).
-  const deriveContent = stepKey !== 'profile' && stepKey !== 'offres' && stepKey !== 'captures';
+  // « profile », « offres », « captures » et « redactions » : le contenu inclut
+  // l'étude associée et n'est PAS uniquement dérivé des éléments (sauf surcharge).
+  const deriveContent = stepKey !== 'profile' && stepKey !== 'offres' && stepKey !== 'captures' && stepKey !== 'redactions';
   let studyJson = options?.studyJson;
   let content = options?.content;
   if (content === undefined && stepKey === 'offres') {
@@ -976,6 +1072,16 @@ export async function syncStepContentFromElements(
       content = renderCapturesDocument(state, elements);
     } catch {
       content = step?.content || renderElementsMarkdown('captures', elements);
+    }
+  } else if (content === undefined && stepKey === 'redactions') {
+    try {
+      const { loadRedactionStudy } = await import('@/lib/redaction-study');
+      const { renderRedactionsDocument } = await import('@/lib/redaction-study');
+      const { state } = await loadRedactionStudy(requestId);
+      studyJson = JSON.stringify(state);
+      content = renderRedactionsDocument(state, elements);
+    } catch {
+      content = step?.content || renderElementsMarkdown('redactions', elements);
     }
   } else if (content === undefined) {
     content = deriveContent ? renderElementsMarkdown(stepKey, elements) : step?.content || '';

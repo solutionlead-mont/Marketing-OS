@@ -12,9 +12,10 @@ type ObjectItemField = {
 type ElementField = {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants' | 'objects';
+  type: 'text' | 'textarea' | 'list' | 'select' | 'file' | 'repeatable' | 'localized' | 'components' | 'variants' | 'objects' | 'numberedVariants';
   placeholder?: string;
   options?: string[];
+  variantKind?: 'H' | 'B' | 'C';
   component?: { prefix: string };
   templateKeys?: string[];
   itemFields?: ObjectItemField[];
@@ -70,7 +71,7 @@ function dataToDraft(fields: ElementField[], data: Obj): Draft {
     const v = data[f.key];
     draft[f.key] = f.type === 'repeatable' || f.type === 'list'
       ? (Array.isArray(v) ? v.map(String) : [])
-      : f.type === 'localized' || f.type === 'components' || f.type === 'variants' || f.type === 'objects'
+      : f.type === 'localized' || f.type === 'components' || f.type === 'variants' || f.type === 'objects' || f.type === 'numberedVariants'
         ? (v === undefined || v === null ? (f.type === 'localized' ? {} : []) : v)
         : v === undefined || v === null ? '' : String(v);
   }
@@ -86,10 +87,10 @@ function draftToData(fields: ElementField[], draft: Draft): Obj {
       if (list.length) data[f.key] = list;
       continue;
     }
-    if (f.type === 'localized' || f.type === 'components' || f.type === 'variants' || f.type === 'objects') {
+    if (f.type === 'localized' || f.type === 'components' || f.type === 'variants' || f.type === 'objects' || f.type === 'numberedVariants') {
       if (f.type === 'localized' && v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v as Obj).length) {
         data[f.key] = v;
-      } else if ((f.type === 'components' || f.type === 'variants' || f.type === 'objects') && Array.isArray(v) && v.length) {
+      } else if ((f.type === 'components' || f.type === 'variants' || f.type === 'objects' || f.type === 'numberedVariants') && Array.isArray(v) && v.length) {
         data[f.key] = v;
       }
       continue;
@@ -164,6 +165,20 @@ function renderStructuredReadonly(field: ElementField, value: unknown) {
                 {typeof v === 'boolean' ? (v ? 'Oui' : 'Non') : Array.isArray(v) ? v.join(' | ') : String(v ?? '')}
               </p>
             ))}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (field.type === 'numberedVariants') {
+    if (!Array.isArray(value) || !value.length) return '—';
+    return (
+      <ul className="space-y-1.5">
+        {(value as Obj[]).map((item, i) => (
+          <li key={i} className="rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-700">
+            <span className="font-mono font-semibold text-indigo-700">{String(item.numero || '')} : </span>
+            <span className="whitespace-pre-wrap">{String(item.texte || '')}</span>
+            {item.difference ? <p className="text-[11px] text-slate-400">{String(item.difference)}</p> : null}
           </li>
         ))}
       </ul>
@@ -260,6 +275,68 @@ export default function ElementsPanel({
     return true;
   }
 
+  /** + HOOK / + BODY / + CTA (protocole Rédactions : numéro suivant, sans toucher aux autres). */
+  async function requestNumberedVariant(elementId: string, kind: 'hook' | 'body' | 'cta') {
+    setBusy('save');
+    setError('');
+    try {
+      const res = await fetch(`/api/requests/${requestId}/redactions-variants`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'add', elementId, kind }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || 'Ajout impossible');
+        return;
+      }
+      await load();
+      const el = (await (await fetch(`/api/requests/${requestId}/workflow/${stepKey}/elements`)).json().catch(() => ({}))).elements?.find((e: StructuredElement) => e.id === elementId);
+      if (el) { setEditingId(el.id); setDraft(dataToDraft(fields, el.data)); }
+      onChanged([]);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Suppression d'un hook / body / CTA numéroté (au moins 1 de chaque ; remplacement si actif). */
+  async function requestDeleteNumberedVariant(
+    elementId: string,
+    kind: 'hook' | 'body' | 'cta',
+    numero: string,
+    replacement?: string,
+  ) {
+    setBusy('save');
+    setError('');
+    try {
+      const res = await fetch(`/api/requests/${requestId}/redactions-variants`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', elementId, kind, numero, ...(replacement ? { replacement } : {}) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && Array.isArray(data.choices) && data.choices.length) {
+        const chosen = window.prompt(
+          `« ${numero} » est actif : quel numéro le remplace ? (${data.choices.join(', ')})`,
+          String(data.choices[0]),
+        );
+        if (chosen === null) return;
+        setBusy(null);
+        return requestDeleteNumberedVariant(elementId, kind, numero, chosen);
+      }
+      if (!res.ok) {
+        setError(data.error || 'Suppression impossible');
+        return;
+      }
+      await load();
+      const el = (await (await fetch(`/api/requests/${requestId}/workflow/${stepKey}/elements`)).json().catch(() => ({}))).elements?.find((e: StructuredElement) => e.id === elementId);
+      if (el) { setEditingId(el.id); setDraft(dataToDraft(fields, el.data)); }
+      onChanged([]);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function startEdit(el: StructuredElement) {
     setEditingId(el.id);
     setDraft(dataToDraft(fields, el.data));
@@ -338,12 +415,12 @@ export default function ElementsPanel({
         return (
           <div key={f.key} className="grid grid-cols-[160px_1fr] gap-2 text-sm">
             <dt className="text-slate-500 font-medium">{f.label}</dt>
-            <dd className={`text-slate-800 ${['textarea', 'repeatable', 'localized', 'components', 'variants', 'objects'].includes(f.type) ? 'whitespace-pre-wrap' : ''}`}>
+            <dd className={`text-slate-800 ${['textarea', 'repeatable', 'localized', 'components', 'variants', 'objects', 'numberedVariants'].includes(f.type) ? 'whitespace-pre-wrap' : ''}`}>
               {f.type === 'file' && typeof v === 'string' && v ? (
                 <a href={v} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Voir le document PDF</a>
               ) : f.type === 'repeatable' && Array.isArray(v) ? (
                 <ul className="list-disc pl-4 space-y-1">{(v as unknown[]).map((item, i) => <li key={i}>{String(item)}</li>)}</ul>
-              ) : ['localized', 'components', 'variants', 'objects'].includes(f.type) ? (
+              ) : ['localized', 'components', 'variants', 'objects', 'numberedVariants'].includes(f.type) ? (
                 renderStructuredReadonly(f, v)
               ) : (
                 displayValue(f, v)
@@ -360,8 +437,60 @@ export default function ElementsPanel({
     f: ElementField,
     values: Draft,
     onChange: (k: string, v: unknown) => void,
+    editingElementId?: string,
   ) => {
     const raw = values[f.key];
+    if (f.type === 'numberedVariants') {
+      const list: Obj[] = Array.isArray(raw) ? (raw as Obj[]) : [];
+      const kind = f.variantKind === 'H' ? 'hook' : f.variantKind === 'B' ? 'body' : 'cta';
+      const label = kind === 'hook' ? 'HOOK' : kind === 'body' ? 'BODY' : 'CTA';
+      const updateItem = (i: number, patch: Obj) =>
+        onChange(f.key, list.map((item, j) => (j === i ? { ...item, ...patch } : item)));
+      return (
+        <div className="space-y-2">
+          {list.map((item, i) => (
+            <div key={String(item.numero || i)} className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-indigo-700 font-mono">{String(item.numero || `#${i + 1}`)}</span>
+                {editingElementId && kind && list.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    title={`Supprimer ${String(item.numero || '')}`}
+                    onClick={() => void requestDeleteNumberedVariant(editingElementId, kind, String(item.numero || ''))}
+                    className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                  >
+                    Supprimer
+                  </button>
+                )}
+              </div>
+              <label className="field-label !text-xs">Texte</label>
+              <textarea
+                className="input-modern !min-h-[60px] !text-xs"
+                value={String(item.texte || '')}
+                onChange={(e) => updateItem(i, { texte: e.target.value })}
+              />
+              {item.difference !== undefined && (
+                <>
+                  <label className="field-label !text-xs">Différence</label>
+                  <input className="input-modern !text-xs" value={String(item.difference || '')} onChange={(e) => updateItem(i, { difference: e.target.value })} />
+                </>
+              )}
+            </div>
+          ))}
+          {editingElementId && kind && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void requestNumberedVariant(editingElementId, kind)}
+              className="btn-secondary !py-1 !px-2.5 !text-xs"
+            >
+              + {label}
+            </button>
+          )}
+        </div>
+      );
+    }
     if (f.type === 'localized') {
       const obj: Obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Obj) : {};
       const langs = Object.keys(obj).length ? Object.keys(obj) : ['Français'];
@@ -572,11 +701,11 @@ export default function ElementsPanel({
     <div className="mt-3 space-y-3">
       {fields.filter((f) => isFieldVisible(f, values)).map((f) => {
         const current = values[f.key];
-        if (['localized', 'components', 'variants', 'objects'].includes(f.type)) {
+        if (['localized', 'components', 'variants', 'objects', 'numberedVariants'].includes(f.type)) {
           return (
             <div key={f.key}>
               <label className="field-label">{f.label}</label>
-              {renderStructuredForm(f, values, onChange)}
+              {renderStructuredForm(f, values, onChange, editingId || undefined)}
             </div>
           );
         }

@@ -2,7 +2,7 @@
   { key: 'profile', order: 1, title: 'Services & avatars', agent: "Architecte de l’avatar client" },
   { key: 'offres', order: 2, title: 'Offres', agent: 'Architecte des offres' },
   { key: 'captures', order: 3, title: 'Captures', agent: 'Architecte des captures' },
-  { key: 'redactions', order: 4, title: 'Rédactions', agent: 'Agent responsable de la rédaction des publicités' },
+  { key: 'redactions', order: 4, title: 'Rédactions', agent: 'Architecte publicitaire' },
   { key: 'images', order: 5, title: 'Images', agent: 'Agent responsable de la génération des images' },
   { key: 'production', order: 6, title: 'Production', agent: 'Agent responsable de l’assemblage final' },
 ] as const;

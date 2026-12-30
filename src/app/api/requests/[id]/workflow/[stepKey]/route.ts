@@ -10,6 +10,7 @@ import { generateOffresStep, persistGeneratedOffres } from '@/lib/offres';
 import { loadOfferStudy } from '@/lib/offer-study';
 import { offreControleMessage, offreControleValide, renderOffresDocument } from '@/lib/offer-document';
 import { captureControleValide, loadCaptureStudy, runCapturesGeneration } from '@/lib/capture-study';
+import { loadRedactionStudy, redactionControleMessage, redactionControleValide, runRedactionsGeneration } from '@/lib/redaction-study';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string }> };
 
@@ -58,6 +59,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         );
       }
     }
+    if (stepKey === 'redactions') {
+      const { state } = await loadRedactionStudy(id);
+      if (!redactionControleValide(state.controleFinal)) {
+        return NextResponse.json({ error: redactionControleMessage(state.controleFinal) }, { status: 400 });
+      }
+    }
     data.status = 'VALIDATED';
     data.validatedAt = new Date();
   } else if (content !== undefined && step.status === 'PENDING') {
@@ -84,7 +91,9 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         ? JSON.stringify((await loadOfferStudy(id)).state)
         : stepKey === 'captures'
           ? JSON.stringify((await loadCaptureStudy(id)).state)
-          : undefined;
+          : stepKey === 'redactions'
+            ? JSON.stringify((await loadRedactionStudy(id)).state)
+            : undefined;
     await createStepVersion(id, stepKey, { ...updated, studyJson }, validate ? 'manual' : versionSource, session.id);
 
     // Une étape validée est modifiée → les étapes suivantes validées repassent
@@ -183,6 +192,28 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
     // les architectures existantes ni écraser les champs modifiés à la main.
     if (stepKey === 'captures') {
       const result = await runCapturesGeneration(id, session.id, 'initial', {});
+      const updated = await prisma.workflowStep.update({
+        where: { requestId_stepKey: { requestId: id, stepKey } },
+        data: { humanNotes: null },
+      });
+      await prisma.aiRun.update({
+        where: { id: aiRun.id },
+        data: { status: 'DONE', output: JSON.stringify(result) },
+      });
+      return NextResponse.json({
+        step: updated,
+        invalidated: result.invalidated || [],
+        warning: result.warning,
+        apiError: result.apiError,
+        skipped: result.skipped,
+        createdCount: result.createdCount,
+      });
+    }
+
+    // RÉDACTIONS : protocole « Architecte publicitaire » — génération par couple
+    // avatar + offre + capture, créative séparée H/B/C, contrôle final 10 questions.
+    if (stepKey === 'redactions') {
+      const result = await runRedactionsGeneration(id, session.id, 'initial', {});
       const updated = await prisma.workflowStep.update({
         where: { requestId_stepKey: { requestId: id, stepKey } },
         data: { humanNotes: null },

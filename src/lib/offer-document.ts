@@ -98,3 +98,11 @@ export function renderOffresDocument(state: OfferStudyStateData, elements: Struc
 export function offreControleValide(controleFinal: Record<string, string>): boolean {
   return BLOCKING_QUESTIONS.every((k) => controleFinal[k] === 'OUI');
 }
+
+/** Explique quelles réponses du contrôle final empêchent la validation. */
+export function offreControleMessage(controleFinal: Record<string, string>): string {
+  const blocking = BLOCKING_QUESTIONS.filter((k) => controleFinal[k] !== 'OUI').map(
+    (k) => `question ${k} « ${CONTROLE_QUESTIONS[Number(k) - 1]} » (réponse actuelle : ${controleFinal[k] || 'À CONFIRMER'})`,
+  );
+  return `Validation bloquée par le contrôle final : ${blocking.join(' ; ')}. Répondez OUI si c’est vrai, sinon ajustez d’abord l’offre.`;
+}

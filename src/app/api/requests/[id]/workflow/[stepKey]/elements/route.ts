@@ -6,6 +6,7 @@ import {
   ElementStepKey,
   applyCapturesDefaults,
   applyOffresDefaults,
+  applyRedactionsDefaults,
   applyProfileDefaults,
   cleanElementData,
   hasElements,
@@ -59,6 +60,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   // Offres : « Avatar ciblé » aligné sur le numéro de l'élément (O-03 → AV-03).
   if (stepKey === 'offres') {
     Object.assign(cleaned, await applyOffresDefaults(id, stableId, cleaned));
+  }
+  // Rédactions : RE-001 / CA-xxx / CAP-xx / bouton Meta par défaut.
+  if (stepKey === 'redactions') {
+    Object.assign(cleaned, applyRedactionsDefaults(stableId, cleaned));
   }
   if (!Object.keys(cleaned).length) return NextResponse.json({ error: 'Élément vide' }, { status: 400 });
 

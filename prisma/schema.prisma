@@ -51,6 +51,21 @@ model Request {
   researchState       ResearchState?
   offerStudy          OfferStudyState?
   captureStudy        CaptureStudyState?
+  redactionStudy      RedactionStudyState?
+}
+
+// Étape 5 « Rédactions » : couverture avatar + offre + capture, contrôle final
+// (10 questions) et compteurs de variantes H/B/C (jamais réutilisés après suppression).
+model RedactionStudyState {
+  id              String   @id @default(cuid())
+  requestId       String   @unique
+  request         Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  inputSignature  String   @default("")
+  pairSignatures  String   @default("{}") // JSON { "AV-01|O-01|CAP-01": "<signature>" }
+  variantCounters String   @default("{}") // JSON { "AD-01": { "H": 4, "B": 1, "C": 1 } }
+  controleJson    String   @default("{}") // JSON { "1": "OUI" | "NON" }
+  warning         String?
+  updatedAt       DateTime @updatedAt
 }
 
 // Étape 3 « Captures » : détection des offres ajoutées ou modifiées depuis la

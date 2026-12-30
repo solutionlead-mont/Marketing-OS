@@ -7,6 +7,7 @@ import { companyLanguageLabel } from '@/lib/constants';
 import ElementsPanel from './elements-panel';
 import OffresStudyPanel from './offres-study-panel';
 import CapturesStudyPanel from './captures-study-panel';
+import RedactionsStudyPanel from './redactions-study-panel';
 import ServicesEditor from './services-editor';
 
 const STRUCTURED_STEP_KEYS = ['offres', 'captures', 'redactions'];
@@ -291,6 +292,19 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     if (step?.stepKey === 'captures') syncDraft(step);
   }, [id, syncDraft]);
 
+  const [redactionsRevision, setRedactionsRevision] = useState(0);
+  /** Rafraîchit le document de l'étape RÉDACTIONS après une action du panneau. */
+  const refreshAfterRedactionsStudy = useCallback(async (adsChanged?: boolean) => {
+    if (adsChanged) setRedactionsRevision((v) => v + 1);
+    const res = await fetch(`/api/requests/${id}/workflow`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !mountedRef.current) return;
+    const list: Step[] = data.steps || [];
+    setSteps(list);
+    const step = list[selectedRef.current];
+    if (step?.stepKey === 'redactions') syncDraft(step);
+  }, [id, syncDraft]);
+
   const load = useCallback(async (opts?: { selectIndex?: number }) => {
     if (!id) return;
     setLoading((prev) => prev && steps.length === 0 ? true : prev);
@@ -407,11 +421,11 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
 
   // Auto-generate when a pending unlocked step is selected.
   // Exceptions : « Services & avatars » se déclenche au bouton « Démarrer une étude »,
-  // « Offres » et « Captures » sont pilotées par leur panneau (première ouverture).
+  // « Offres », « Captures » et « Rédactions » sont pilotées par leur panneau (première ouverture).
   useEffect(() => {
     if (loading || busy || !current) return;
     if (current.status !== 'PENDING') return;
-    if (current.stepKey === 'profile' || current.stepKey === 'offres' || current.stepKey === 'captures') return;
+    if (current.stepKey === 'profile' || current.stepKey === 'offres' || current.stepKey === 'captures' || current.stepKey === 'redactions') return;
     if (locked) return;
     const key = `${current.stepKey}:${current.status}`;
     if (autoKeyRef.current === key) return;
@@ -845,6 +859,13 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   onChanged={refreshAfterCapturesStudy}
                 />
               )}
+              {current?.stepKey === 'redactions' && !locked && (
+                <RedactionsStudyPanel
+                  requestId={id}
+                  locked={locked || busy !== null}
+                  onChanged={refreshAfterRedactionsStudy}
+                />
+              )}
               {isStructured && current && (
                 <ElementsPanel
                   key={
@@ -852,7 +873,9 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                       ? `offres-${offersRevision}`
                       : current.stepKey === 'captures'
                         ? `captures-${capturesRevision}`
-                        : current.stepKey
+                        : current.stepKey === 'redactions'
+                          ? `redactions-${redactionsRevision}`
+                          : current.stepKey
                   }
                   requestId={id}
                   stepKey={current.stepKey}
@@ -863,14 +886,16 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                       ? 'Fiches Offres (OF-001…) + composants + messages & variantes'
                       : current.stepKey === 'captures'
                         ? 'Architectures de capture (CA-001… / IDs stables CAP-xx)'
-                        : 'Publicités (AD-xx)'
+                        : 'Publicités (RE-001… / IDs stables AD-xx)'
                   }
                   subtitle={
                     current.stepKey === 'offres'
                       ? 'Une offre par problème et segment (IDs stables O-xx conservés pour la traçabilité). Composants GA/BO/LM/RA/UR, Message global MG-001 et Variantes VA-001 : laissez vides les éléments non pertinents. Les champs modifiés à la main ne sont jamais écrasés.'
                       : current.stepKey === 'captures'
                         ? 'Une architecture par offre validée : textes par langue, questions de qualification, coordonnées, CTA, confirmation et (tunnel) les 2 pages + script VSL 10 étapes. Les champs modifiés à la main ne sont jamais écrasés.'
-                        : undefined
+                        : current.stepKey === 'redactions'
+                          ? 'Fiches publicités (21 champs, P.P.S., conformité Meta) : hooks H1–H4, body B1, CTA C1 enregistrés séparément ; + HOOK / + BODY / + CTA au numéro suivant. Les champs modifiés à la main ne sont jamais écrasés.'
+                          : undefined
                   }
                 />
               )}
@@ -947,6 +972,10 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                 ) : current?.stepKey === 'captures' ? (
                   <span className="text-xs text-slate-500">
                     Utilisez « ↻ Vérifier les offres » ou « ↻ Régénérer » par architecture ci-dessus.
+                  </span>
+                ) : current?.stepKey === 'redactions' ? (
+                  <span className="text-xs text-slate-500">
+                    Utilisez « ↻ Générer ce qui manque », « + 1 pub » ou « ↻ Régénérer » par publicité ci-dessus.
                   </span>
                 ) : (
                   <button
