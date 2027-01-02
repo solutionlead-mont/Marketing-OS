@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -8,6 +8,8 @@ import ElementsPanel from './elements-panel';
 import OffresStudyPanel from './offres-study-panel';
 import CapturesStudyPanel from './captures-study-panel';
 import RedactionsStudyPanel from './redactions-study-panel';
+import ImagesStudyPanel from './images-study-panel';
+import ProductionPanel from './production-panel';
 import ServicesEditor from './services-editor';
 
 const STRUCTURED_STEP_KEYS = ['offres', 'captures', 'redactions'];
@@ -162,11 +164,37 @@ function MarkdownView({ content }: { content: string }) {
     list = null;
   };
 
-  for (const raw of lines) {
-    const line = raw.trimEnd();
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trimEnd();
     const trimmed = line.trim();
     if (!trimmed) {
       flushList();
+      continue;
+    }
+    // Bloc de texte entre ``` : affiché tel quel.
+    if (trimmed.startsWith('```')) {
+      flushList();
+      const code: string[] = [];
+      while (++i < lines.length && !lines[i].trim().startsWith('```')) code.push(lines[i]);
+      blocks.push(<pre key={key++}>{code.join('\n')}</pre>);
+      continue;
+    }
+    // Tableau : ligne « | a | b | » suivie de « |---|---| ».
+    if (trimmed.startsWith('|') && /^\|?[\s:|-]*-[\s:|-]*$/.test(lines[i + 1]?.trim() || '')) {
+      flushList();
+      const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const head = cells(trimmed);
+      const rows: string[][] = [];
+      i++;
+      while (lines[i + 1]?.trim().startsWith('|')) rows.push(cells(lines[++i]));
+      blocks.push(
+        <div key={key++} className={`table-scroll table-cards${head.length > 6 ? ' table-cards-wide' : ''}`}>
+          <table>
+            <thead><tr>{head.map((c, n) => <th key={n}>{renderInline(c)}</th>)}</tr></thead>
+            <tbody>{rows.map((r, n) => <tr key={n}>{r.map((c, m) => <td key={m} data-label={head[m]?.replace(/\*\*/g, '')}><div>{renderInline(c)}</div></td>)}</tr>)}</tbody>
+          </table>
+        </div>,
+      );
       continue;
     }
     if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
@@ -174,7 +202,7 @@ function MarkdownView({ content }: { content: string }) {
       blocks.push(<hr key={key++} />);
       continue;
     }
-    const heading = /^(#{1,3})\s+(.*)$/.exec(trimmed);
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
     if (heading) {
       flushList();
       const level = heading[1].length;
@@ -187,7 +215,7 @@ function MarkdownView({ content }: { content: string }) {
     const ul = /^[-*]\s+(.*)$/.exec(trimmed);
     if (ul) {
       if (!list || list.type !== 'ul') { flushList(); list = { type: 'ul', items: [] }; }
-      list.items.push(ul[1]);
+      list.items.push(ul[1].replace(/^\[ \]\s*/, '☐ ').replace(/^\[x\]\s*/i, '☑ '));
       continue;
     }
     const ol = /^\d+[.)]\s+(.*)$/.exec(trimmed);
@@ -303,6 +331,17 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
     setSteps(list);
     const step = list[selectedRef.current];
     if (step?.stepKey === 'redactions') syncDraft(step);
+  }, [id, syncDraft]);
+
+  /** Rafraîchit le document de l'étape IMAGES après une action du panneau. */
+  const refreshAfterImagesStudy = useCallback(async () => {
+    const res = await fetch(`/api/requests/${id}/workflow`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !mountedRef.current) return;
+    const list: Step[] = data.steps || [];
+    setSteps(list);
+    const step = list[selectedRef.current];
+    if (step?.stepKey === 'images') syncDraft(step);
   }, [id, syncDraft]);
 
   const load = useCallback(async (opts?: { selectIndex?: number }) => {
@@ -421,11 +460,11 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
 
   // Auto-generate when a pending unlocked step is selected.
   // Exceptions : « Services & avatars » se déclenche au bouton « Démarrer une étude »,
-  // « Offres », « Captures » et « Rédactions » sont pilotées par leur panneau (première ouverture).
+  // « Offres », « Captures », « Rédactions » et « Images » sont pilotées par leur panneau (première ouverture).
   useEffect(() => {
     if (loading || busy || !current) return;
     if (current.status !== 'PENDING') return;
-    if (current.stepKey === 'profile' || current.stepKey === 'offres' || current.stepKey === 'captures' || current.stepKey === 'redactions') return;
+    if (current.stepKey === 'profile' || current.stepKey === 'offres' || current.stepKey === 'captures' || current.stepKey === 'redactions' || current.stepKey === 'images') return;
     if (locked) return;
     const key = `${current.stepKey}:${current.status}`;
     if (autoKeyRef.current === key) return;
@@ -732,7 +771,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
   return (
     <main className="min-h-screen pb-10">
       <header className="bg-white/90 backdrop-blur border-b border-slate-200 sticky top-0 z-20">
-        <div className="max-w-[1500px] mx-auto px-6 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="max-w-[1500px] mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex items-baseline gap-3 min-w-0">
             <a href="/dashboard" className="text-xs text-indigo-600 hover:text-indigo-800 font-medium shrink-0">← Accueil</a>
             <h1 className="text-lg font-semibold text-slate-900 truncate">Traitement : {request.companyName}</h1>
@@ -759,7 +798,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
         </div>
       </header>
 
-      <div className="max-w-[1500px] mx-auto px-6 py-4 space-y-4">
+      <div className="max-w-[1500px] mx-auto px-3 sm:px-6 py-4 space-y-4">
         {/* Horizontal steps — stepper compact */}
         <section className="bg-white border border-slate-200 rounded-2xl shadow-sm px-4 py-2.5">
           <div className="flex items-center gap-3 overflow-x-auto">
@@ -797,7 +836,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
         </section>
 
         {/* Main step panel */}
-        <section className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6">
+        <section className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
             <div>
               <p className="text-sm font-semibold text-indigo-600">Étape {def?.order} sur {steps.length}</p>
@@ -843,8 +882,8 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
             </p>
           )}
 
-          <div className="mt-6 grid grid-cols-1 xl:grid-cols-[1.1fr_0.9fr] gap-6">
-            <div className="space-y-4">
+          <div className="mt-6 grid grid-cols-1 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] gap-6">
+            <div className="min-w-0 space-y-4">
               {current?.stepKey === 'offres' && !locked && (
                 <OffresStudyPanel
                   requestId={id}
@@ -866,6 +905,15 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   onChanged={refreshAfterRedactionsStudy}
                 />
               )}
+              {current?.stepKey === 'images' && !locked && (
+                <ImagesStudyPanel
+                  requestId={id}
+                  locked={locked || busy !== null}
+                  autoStart={current.status === 'PENDING'}
+                  onChanged={refreshAfterImagesStudy}
+                />
+              )}
+              {current?.stepKey === 'production' && !locked && <ProductionPanel requestId={id} />}
               {isStructured && current && (
                 <ElementsPanel
                   key={
@@ -901,11 +949,13 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
               )}
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-base font-semibold text-slate-900">Résultat de l’agent</h3>
+                  <h3 className="text-base font-semibold text-slate-900">{current?.stepKey === 'production' ? 'Rapport de lancement' : 'Résultat de l’agent'}</h3>
                   <p className="text-sm text-slate-500">
                     {isStructured
                       ? 'Document dérivé des éléments structurés ci-dessus (lecture seule).'
-                      : 'Texte lisible, prêt à être relu. Vous pouvez le modifier avant validation.'}
+                      : current?.stepKey === 'production'
+                        ? 'Conseils de l’IA pour lancer les publicités ci-dessus : points à confirmer, ordre, réglages et vérifications.'
+                        : 'Texte lisible, prêt à être relu. Vous pouvez le modifier avant validation.'}
                   </p>
                 </div>
                 {!isStructured && (
@@ -919,7 +969,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
               </div>
 
               {!editing || isStructured ? (
-                <div className="min-h-[320px] max-h-[70vh] overflow-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-6">
+                <div className="min-h-[320px] max-h-[70vh] overflow-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-3 sm:p-6">
                   {draftContent ? (
                     <MarkdownView content={draftContent} />
                   ) : (
@@ -977,6 +1027,10 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   <span className="text-xs text-slate-500">
                     Utilisez « ↻ Générer ce qui manque », « + 1 pub » ou « ↻ Régénérer » par publicité ci-dessus.
                   </span>
+                ) : current?.stepKey === 'images' ? (
+                  <span className="text-xs text-slate-500">
+                    Générez, corrigez et validez chaque image dans « Visuels publicitaires » ci-dessus.
+                  </span>
                 ) : (
                   <button
                     onClick={() => current && generate(current.stepKey)}
@@ -984,7 +1038,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                     className="btn-secondary"
                     title="Relancer la génération IA pour cette étape"
                   >
-                    {busy === 'generate' ? 'Génération...' : 'Régénérer avec l’IA'}
+                    {busy === 'generate' ? 'Génération...' : current?.stepKey === 'production' ? 'Régénérer le rapport' : 'Régénérer avec l’IA'}
                   </button>
                 )}
                 <button
@@ -1110,15 +1164,9 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                 </div>
               </div>
 
-              {current?.stepKey === 'images' && (
-                <div className="rounded-2xl border border-slate-200 p-5">
-                  <h3 className="text-base font-semibold text-slate-900">Images générées</h3>
-                  <p className="text-sm text-slate-500 mt-1">Les visuels doivent inclure les composants (nom, service, couleurs, typographies, CTA, logo).</p>
-                  {images.length === 0 ? (
-                    <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">
-                      {busy === 'generate' ? 'Génération des images en cours...' : 'Aucune image pour le moment.'}
-                    </div>
-                  ) : (
+              {current?.stepKey === 'images' && images.length > 0 && (
+                <details className="rounded-2xl border border-slate-200 p-5">
+                  <summary className="cursor-pointer text-sm font-semibold text-slate-700">Anciennes images ({images.length}) — remplacées par « Visuels publicitaires »</summary>
                     <div className="mt-4 space-y-4">
                       {images.map((image, index) => (
                         <div key={`${image.url}-${index}`} className="border border-slate-200 rounded-xl overflow-hidden bg-white">
@@ -1146,15 +1194,14 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                         </div>
                       ))}
                     </div>
-                  )}
-                </div>
+                </details>
               )}
             </div>
           </div>
 
           {/* ARRÊT OBLIGATOIRE (phase 4) : sélection humaine des problèmes avant construction des avatars */}
           {isProfile && research && research.problems.length > 0 && (
-            <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+            <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-3 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="max-w-3xl">
                   <h3 className="text-base font-semibold text-amber-900">
@@ -1169,7 +1216,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                 <button
                   onClick={() => void buildAvatars(selectedProblems)}
                   disabled={busy !== null || selectedProblems.length === 0 || locked}
-                  className="btn-primary shrink-0"
+                  className="btn-primary sm:shrink-0"
                   title={selectedProblems.length === 0 ? 'Sélectionnez au moins un problème' : 'Construire les fiches avatars (phases 5-6)'}
                 >
                   {busy === 'research'
@@ -1178,7 +1225,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                 </button>
               </div>
 
-              <div className="mt-4 overflow-x-auto rounded-xl border border-amber-200 bg-white">
+              <div className="table-cards table-cards-wide mt-4 overflow-x-auto rounded-xl border border-amber-200 bg-white">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-amber-100/60 text-xs uppercase text-amber-900">
                     <tr>
@@ -1198,7 +1245,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                       const checked = selectedProblems.includes(num);
                       return (
                         <tr key={num} className={checked ? 'bg-indigo-50/50' : ''}>
-                          <td className="px-3 py-2">
+                          <td data-label="Garder" className="px-3 py-2">
                             <input
                               type="checkbox"
                               checked={checked}
@@ -1212,25 +1259,31 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                               aria-label={`Garder le problème ${num}`}
                             />
                           </td>
-                          <td className="px-3 py-2 font-semibold text-slate-800">{num}</td>
-                          <td className="px-3 py-2 text-slate-800">
-                            <div className="font-medium">{p.probleme}</div>
-                            <div className="text-xs text-slate-500 mt-0.5">{p.declencheur}</div>
-                            {p.recommandation && <div className="text-xs text-slate-500 mt-0.5">{p.recommandation}</div>}
+                          <td data-label="N°" className="px-3 py-2 font-semibold text-slate-800">{num}</td>
+                          <td data-label="Problème / déclencheur" className="px-3 py-2 text-slate-800">
+                            <div>
+                              <div className="font-medium">{p.probleme}</div>
+                              <div className="text-xs text-slate-500 mt-0.5">{p.declencheur}</div>
+                              {p.recommandation && <div className="text-xs text-slate-500 mt-0.5">{p.recommandation}</div>}
+                            </div>
                           </td>
-                          <td className="px-3 py-2 text-xs text-slate-600">
-                            <div>{p.segment}</div>
-                            <div>{p.service} · {p.zones}</div>
+                          <td data-label="Segment · Service · Zones" className="px-3 py-2 text-xs text-slate-600">
+                            <div>
+                              <div>{p.segment}</div>
+                              <div>{p.service} · {p.zones}</div>
+                            </div>
                           </td>
-                          <td className="px-3 py-2 text-center font-mono text-xs text-slate-700">
-                            {p.douleur} / {p.frequence} / {p.intention} / {p.adequation}
+                          <td data-label="D / F / I / A" className="px-3 py-2 text-center font-mono text-xs text-slate-700 whitespace-nowrap">
+                            <div>{p.douleur} / {p.frequence} / {p.intention} / {p.adequation}</div>
                           </td>
-                          <td className="px-3 py-2 text-center font-semibold text-slate-900">
-                            {p.total}/20
-                            {p.adequation <= 2 && <div className="text-[10px] text-red-600 font-normal">écarté (A≤2)</div>}
+                          <td data-label="Total" className="px-3 py-2 text-center font-semibold text-slate-900">
+                            <div>
+                              {p.total}/20
+                              {p.adequation <= 2 && <div className="text-[10px] text-red-600 font-normal">écarté (A≤2)</div>}
+                            </div>
                           </td>
-                          <td className="px-3 py-2 text-xs text-indigo-700">{p.preuves.join(', ') || 'aucune'}</td>
-                          <td className="px-3 py-2 text-xs text-slate-600">{p.canal}</td>
+                          <td data-label="Preuves" className="px-3 py-2 text-xs text-indigo-700">{p.preuves.join(', ') || 'aucune'}</td>
+                          <td data-label="Canal" className="px-3 py-2 text-xs text-slate-600">{p.canal}</td>
                         </tr>
                       );
                     })}
@@ -1243,7 +1296,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                   <summary className="cursor-pointer font-medium">
                     Registre de preuves ({research.evidence.length} extrait{research.evidence.length > 1 ? 's' : ''} P-xx)
                   </summary>
-                  <div className="mt-2 overflow-x-auto rounded-xl border border-amber-200 bg-white">
+                  <div className="table-cards mt-2 overflow-x-auto rounded-xl border border-amber-200 bg-white">
                     <table className="w-full text-left">
                       <thead className="bg-amber-100/60 text-[11px] uppercase">
                         <tr>
@@ -1258,16 +1311,16 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
                       <tbody className="divide-y divide-amber-100">
                         {research.evidence.map((e) => (
                           <tr key={e.id}>
-                            <td className="px-2 py-1.5 font-semibold">{e.id}</td>
-                            <td className="px-2 py-1.5 text-slate-700">« {e.citation} »</td>
-                            <td className="px-2 py-1.5">{e.langue}</td>
-                            <td className="px-2 py-1.5">
+                            <td data-label="ID" className="px-2 py-1.5 font-semibold">{e.id}</td>
+                            <td data-label="Citation exacte" className="px-2 py-1.5 text-slate-700"><div>« {e.citation} »</div></td>
+                            <td data-label="Langue" className="px-2 py-1.5">{e.langue}</td>
+                            <td data-label="Source / URL" className="px-2 py-1.5">
                               <a href={e.url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
                                 {e.typeSource} ↗
                               </a>
                             </td>
-                            <td className="px-2 py-1.5">{e.zone}</td>
-                            <td className="px-2 py-1.5">{e.typePersonne}</td>
+                            <td data-label="Zone" className="px-2 py-1.5">{e.zone}</td>
+                            <td data-label="Type" className="px-2 py-1.5">{e.typePersonne}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1291,7 +1344,7 @@ export default function RequestWorkflowClient({ id }: { id: string }) {
 
           {/* Étape 2 — Fiches avatars (AV-xx) : construites après sélection humaine (phases 5-6) */}
           {isProfile && (
-            <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
+            <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="max-w-3xl">
                   <h3 className="text-base font-semibold text-slate-900">

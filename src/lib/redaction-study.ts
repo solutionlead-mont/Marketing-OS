@@ -1,4 +1,4 @@
-// Étape 5 « RÉDACTIONS » — AGENT : ARCHITECTE PUBLICITAIRE.
+﻿// Étape 5 « RÉDACTIONS » — AGENT : ARCHITECTE PUBLICITAIRE.
 // Framework Pain – Push – Solution (P.P.S.). Couverture avatar + offre + capture,
 // créative séparée (hooks / bodies / ctas numérotés), conformité Meta,
 // contrôle final en 10 questions, protection des champs modifiés à la main.
@@ -79,6 +79,7 @@ export type AdPair = {
   avatar: StructuredElement;
   offer: StructuredElement;
   capture: StructuredElement | null;
+  concepts: StructuredElement[];
   codeArchitecture: string;
   captureCible: string;
   langue: string;
@@ -90,10 +91,11 @@ export type AdPair = {
 
 /** Liste tous les couples avatar + offre + capture, avec leur signature d'entrée. */
 export async function listAdPairs(requestId: string): Promise<{ pairs: AdPair[]; signature: string; ton: string }> {
-  const [avatars, offers, captures, offerState] = await Promise.all([
+  const [avatars, offers, captures, concepts, offerState] = await Promise.all([
     listElements(requestId, 'profile'),
     listElements(requestId, 'offres'),
     listElements(requestId, 'captures'),
+    listElements(requestId, 'concept'),
     loadOfferStudy(requestId),
   ]);
   const ton = offerState.state.ton || 'Vouvoiement';
@@ -111,6 +113,7 @@ export async function listAdPairs(requestId: string): Promise<{ pairs: AdPair[];
     for (const avatar of offerAvatars) {
       const capture = captures.find((c) => String(c.data.offreCible || '') === offer.stableId) || null;
       const captureCible = capture?.stableId || 'CAP-Manquant';
+      const conceptsForPair = concepts.filter((co) => String(co.data.avatarCible || '') === avatar.stableId && String(co.data.offreCible || '') === offer.stableId);
       const codeArchitecture = String(capture?.data.codeArchitecture || 'CA-Manquant');
       const key = `${avatar.stableId}|${offer.stableId}|${captureCible}`;
       const langue = String(avatar.data.langue || (String(offer.data.langues || '').includes('Anglais') ? 'Anglais' : 'Français'));
@@ -123,12 +126,13 @@ export async function listAdPairs(requestId: string): Promise<{ pairs: AdPair[];
         avatar: avatar.data,
         offer: offer.data,
         capture: capture?.data || null,
+        concepts: conceptsForPair.map((co) => ({ id: co.stableId, ...co.data })),
         ton,
         langue,
         messageUtilise,
       };
       const signature = createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 16);
-      pairs.push({ key, avatar, offer, capture, codeArchitecture, captureCible, langue, messageUtilise, ton, signature, problemes });
+      pairs.push({ key, avatar, offer, capture, concepts: conceptsForPair, codeArchitecture, captureCible, langue, messageUtilise, ton, signature, problemes });
     }
   }
 
@@ -430,7 +434,7 @@ function compactAdContext(pair: AdPair): string {
 function compactPrevious(): PreviousStep[] {
   return [{
     title: 'Offres et captures validées',
-    content: 'Les champs prioritaires des fiches AV, OF et CA sont fournis dans le bloc COUPLE ci-dessous (source de vérité).',
+    content: "Les champs prioritaires des fiches AV, OF et CA sont fournis dans le bloc COUPLE ci-dessous (source de vérité). Les concepts (étape Concept) sont fournis quand disponibles : respecte-les strictement (niveau de conscience, famille, place du service, structure du texte, action CTA). N'écris aucun hook avant que ces champs soient définis.",
   }];
 }
 
@@ -620,7 +624,10 @@ export async function persistGeneratedAds(
     };
   });
   if (toCreate.length) await prisma.workflowElement.createMany({ data: toCreate });
-  return listElements(requestId, 'redactions');
+  const all = await listElements(requestId, 'redactions');
+  const createdIds = new Set(toCreate.map((c) => c.stableId));
+  // Retourne les éléments créés en tête pour que l'appelant puisse les identifier.
+  return [...all.filter((e) => createdIds.has(e.stableId)), ...all.filter((e) => !createdIds.has(e.stableId))];
 }
 
 /** Met à jour l'état d'étude (signatures, contrôle final, compteurs H/B/C) + version du document. */
@@ -788,7 +795,15 @@ export async function runRedactionsGeneration(
       if (apiError) errors.push(apiError);
       if (!batch?.elements.length) continue;
       succeededPairs.add(pair.key);
-      created.push(...batch.elements);
+      // Protocole : 1 seul problème central commun pour le couple.
+      const central = String(
+        batch.elements.find((e) => String(e.problemeCentral || '').trim())?.problemeCentral ||
+        pair.avatar.data.probleme ||
+        pair.avatar.data.problemeFormule ||
+        '',
+      ).trim();
+      const normalized = batch.elements.map((e) => ({ ...e, problemeCentral: central || String(e.problemeCentral || '').trim() }));
+      created.push(...normalized);
       if (batch.volumeJustification) volumeJustification += `${pair.key} : ${batch.volumeJustification} `;
       if (batch.recommandationLancement) recommandationLancement += `${pair.key} : ${batch.recommandationLancement} `;
       aCompleter = [...aCompleter, ...batch.aCompleter];
@@ -858,16 +873,16 @@ export async function generateAdditionalAd(
   const chosenFormat = ['Preuve', 'Méthode différenciante'].includes(chosenAngle) ? 'Carrousel' : 'Image statique';
   const { batch, apiError } = await generateBatch(toAiContext(request), pair, 1, existingCombos, chosenAngle, chosenFormat);
   if (!batch?.elements.length) return { error: apiError || 'Aucune publicité supplémentaire générée' };
-  const created = await persistGeneratedAds(requestId, [batch.elements[0]], {
+  const savedList = await persistGeneratedAds(requestId, [batch.elements[0]], {
     format: chosenFormat,
     volumeJustification: batch.volumeJustification,
     aCompleter: batch.aCompleter,
   });
-  const el = created.find((e) => !existing.some((x) => x.stableId === e.stableId));
+  const el = savedList.find((e) => !existing.some((x) => x.id === e.id || x.stableId === e.stableId)) || savedList[0] || null;
   let counters = state.variantCounters;
   if (el) counters = syncVariantCounters(counters, el.stableId, el.data);
   const saved = await saveRedactionStudy(requestId, { variantCounters: counters }, createdById, 'agent');
-  return { created: el || null, state: saved.state, invalidated: saved.invalidated };
+  return { created: el, state: saved.state, invalidated: saved.invalidated };
 }
 
 /** Génère UN nouveau hook / body / CTA compatible, avec le numéro suivant. */

@@ -10,6 +10,7 @@ import { generateOffresStep, persistGeneratedOffres } from '@/lib/offres';
 import { loadOfferStudy } from '@/lib/offer-study';
 import { offreControleMessage, offreControleValide, renderOffresDocument } from '@/lib/offer-document';
 import { captureControleValide, loadCaptureStudy, runCapturesGeneration } from '@/lib/capture-study';
+import { runImagesGeneration } from '@/lib/image-study';
 import { loadRedactionStudy, redactionControleMessage, redactionControleValide, runRedactionsGeneration } from '@/lib/redaction-study';
 
 type Ctx = { params: Promise<{ id: string; stepKey: string }> };
@@ -226,6 +227,27 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
         step: updated,
         invalidated: result.invalidated || [],
         warning: result.warning,
+        apiError: result.apiError,
+        skipped: result.skipped,
+        createdCount: result.createdCount,
+      });
+    }
+
+    // IMAGES : photos sans texte ; accroche, bouton et logo sont ajoutés en calques (ad-visual).
+    if (stepKey === 'images') {
+      const result = await runImagesGeneration(id, session.id, 'initial', {});
+      const updated = await prisma.workflowStep.update({
+        where: { requestId_stepKey: { requestId: id, stepKey } },
+        data: { humanNotes: null },
+      });
+      await prisma.aiRun.update({
+        where: { id: aiRun.id },
+        data: { status: 'DONE', output: JSON.stringify(result) },
+      });
+      return NextResponse.json({
+        step: updated,
+        invalidated: result.invalidated || [],
+        warning: result.warning || result.message,
         apiError: result.apiError,
         skipped: result.skipped,
         createdCount: result.createdCount,

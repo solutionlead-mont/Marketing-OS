@@ -413,9 +413,9 @@ export default function ElementsPanel({
         const v = values[f.key];
         if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return null;
         return (
-          <div key={f.key} className="grid grid-cols-[160px_1fr] gap-2 text-sm">
+          <div key={f.key} className="grid grid-cols-1 sm:grid-cols-[160px_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-sm">
             <dt className="text-slate-500 font-medium">{f.label}</dt>
-            <dd className={`text-slate-800 ${['textarea', 'repeatable', 'localized', 'components', 'variants', 'objects', 'numberedVariants'].includes(f.type) ? 'whitespace-pre-wrap' : ''}`}>
+            <dd className={`min-w-0 break-words text-slate-800 ${['textarea', 'repeatable', 'localized', 'components', 'variants', 'objects', 'numberedVariants'].includes(f.type) ? 'whitespace-pre-wrap' : ''}`}>
               {f.type === 'file' && typeof v === 'string' && v ? (
                 <a href={v} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Voir le document PDF</a>
               ) : f.type === 'repeatable' && Array.isArray(v) ? (
@@ -794,7 +794,7 @@ export default function ElementsPanel({
   );
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+    <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-slate-900">{title || 'Éléments structurés'}</h3>
@@ -848,7 +848,7 @@ export default function ElementsPanel({
             const prudence = typeof el.data.avertissementConfiance === 'string' && el.data.avertissementConfiance.includes('[À TESTER AVEC PRUDENCE]');
             const modifiedKeys = el.humanModified ? Object.keys(el.humanModified) : [];
             return (
-              <div key={el.id} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+              <div key={el.id} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 font-mono">
@@ -935,9 +935,9 @@ export default function ElementsPanel({
                     <p className="text-xs font-semibold text-sky-800 mb-1">Nouvelle proposition IA (vos champs modifiés à la main ont été conservés)</p>
                     <dl className="space-y-2">
                       {Object.entries(el.proposedData).map(([k, v]) => (
-                        <div key={k} className="grid grid-cols-[160px_1fr] gap-2 text-xs">
+                        <div key={k} className="grid grid-cols-1 sm:grid-cols-[160px_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs">
                           <dt className="font-medium text-slate-500">{k}</dt>
-                          <dd className="text-slate-800 whitespace-pre-wrap">{displayValue({ key: k, label: k, type: 'text' }, v)}</dd>
+                          <dd className="min-w-0 break-words text-slate-800 whitespace-pre-wrap">{displayValue({ key: k, label: k, type: 'text' }, v)}</dd>
                         </div>
                       ))}
                     </dl>

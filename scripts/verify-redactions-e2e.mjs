@@ -14,7 +14,7 @@ const ID = process.argv[2] || 'cmy1tc59l0001w3um7nhyni88';
 // génération initiale (4 couples Claude, jusqu'à ~10 min).
 async function api(path, cookie, opts = {}) {
   return new Promise((resolve, reject) => {
-    const body = opts.body ? JSON.stringify(opts.body) : undefined;
+    const body = opts.body === undefined ? undefined : (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body));
     const req = http.request(`${BASE}${path}`, {
       method: opts.method || 'GET',
       timeout: 1800000,

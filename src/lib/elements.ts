@@ -1,17 +1,17 @@
-import { prisma } from '@/lib/prisma';
+﻿import { prisma } from '@/lib/prisma';
 import { buildStepPrompt, callClaude, generateStepArtifacts, PreviousStep } from '@/lib/ai';
 import { toAiContext } from '@/lib/request-context';
 import { cascadeInvalidation, createStepVersion } from '@/lib/versions';
 
 /* ---------- Éléments structurés : avatars (AV), offres (O), captures (CAP), rédactions (AD) ---------- */
 
-export const STRUCTURED_STEPS = ['offres', 'captures', 'redactions'] as const;
+export const STRUCTURED_STEPS = ['offres', 'captures', 'concept', 'redactions', 'images'] as const;
 export type StructuredStepKey = (typeof STRUCTURED_STEPS)[number];
 
 // Étapes dotées d'un panneau d'éléments. « profile » a des éléments (les avatars)
 // mais son contenu reste le document d'étude de marché éditable — il n'est PAS
 // dérivé des éléments (contrairement aux étapes structurées).
-export const ELEMENT_STEP_KEYS = ['profile', 'offres', 'captures', 'redactions'] as const;
+export const ELEMENT_STEP_KEYS = ['profile', 'offres', 'captures', 'concept', 'redactions', 'images'] as const;
 export type ElementStepKey = (typeof ELEMENT_STEP_KEYS)[number];
 
 export function isStructuredStep(stepKey: string): stepKey is StructuredStepKey {
@@ -250,6 +250,60 @@ export const ELEMENT_CONFIGS: Record<ElementStepKey, ElementConfig> = {
       'RÈGLES : respecter l’offre, le langage de l’avatar, les objections réellement identifiées ; ne RIEN inventer (preuve, résultat, témoignage, garantie, promesse non validée) ; marquer [À CONFIRMER] ce qui manque ; aucun formulaire surchargé. ' +
       'contrôleFinal : 10 entrées « N. OUI|NON|À CONFIRMER — <question> » ; statutArchitecture = "À valider" tant que le contrôle n’est pas passé.',
   },
+  concept: {
+    prefix: 'CO',
+    singular: 'Concept',
+    plural: 'Concepts',
+    fields: [
+      { key: 'numeroConcept', label: 'Numéro de concept', type: 'text', placeholder: 'CO-001' },
+      { key: 'avatarCible', label: '1. Avatar ciblé', type: 'text', placeholder: 'AV-01' },
+      { key: 'offreCible', label: '2. Offre ciblée (ID stable)', type: 'text', placeholder: 'O-01' },
+      { key: 'codeArchitecture', label: '3. Capture (CA)', type: 'text', placeholder: 'CA-001' },
+      { key: 'captureCible', label: 'Architecture de capture (ID stable)', type: 'text', placeholder: 'CAP-01' },
+      { key: 'langue', label: 'Langue', type: 'select', options: ['Français', 'Anglais'] },
+      {
+        key: 'niveauConscience',
+        label: '1. Niveau de conscience visé',
+        type: 'select',
+        options: [
+          'Inconscient du problème',
+          'Conscient du problème, inconscient de la solution',
+          "Conscient de la solution (s'informe)",
+          "Conscient de l'offre (prêt à acheter)",
+        ],
+      },
+      { key: 'preuveNiveau', label: "2. Preuve de ce niveau (champ 10 + source ou HYPOTHÈSE)", type: 'textarea' },
+      { key: 'saitDeja', label: '3. Ce que le prospect sait déjà', type: 'textarea' },
+      { key: 'neSaitPas', label: "4. Ce qu'il ne sait pas encore", type: 'textarea' },
+      { key: 'changementAttendu', label: '5. Changement attendu (Avant / Après)', type: 'textarea' },
+      {
+        key: 'familleConcept',
+        label: '6. Famille de concept',
+        type: 'select',
+        options: [
+          'Scène du quotidien', 'Signe discret', 'Erreur fréquente', 'Question',
+          'Conséquence', 'Cause cachée', 'Méthode', 'Comparaison',
+          'Coulisses', 'Preuve réelle', 'Résultat', 'Offre',
+        ],
+      },
+      { key: 'placeService', label: '7. Place du service', type: 'select', options: ['Absent', 'Suggéré', 'Visible', 'Central'] },
+      { key: 'pourquoiConcept', label: '8. Pourquoi ce concept convient à ce niveau', type: 'textarea' },
+      { key: 'structureTextePrincipal', label: 'Structure du texte principal', type: 'textarea' },
+      { key: 'actionCta', label: 'Action CTA attendue', type: 'text' },
+      { key: 'signalCapture', label: 'Signal si la capture ne permet pas cette action', type: 'textarea' },
+      { key: 'justificationNiveau', label: 'Justification du niveau (publicité 2 si voisin)', type: 'textarea' },
+    ],
+    aiSpec:
+      "RÔLE : Stratège concept publicitaire (STRATÉGIE DE CONCEPT — OBLIGATOIRE AVANT TOUTE RÉDACTION). " +
+      "Pour chaque couple avatar + offre + capture, produire au moins 2 concepts avec 2 familles différentes. " +
+      "Publicité 1 : niveau de conscience de l'avatar. Publicité 2 : même niveau ou niveau voisin justifié. " +
+      "Respecter strictement les familles autorisées et la place du service par niveau. " +
+      "« Personne qui souffre » : 1 maximum par avatar, seulement si aucun autre concept n'est plus clair. " +
+      "« Service présenté comme solution » dans le visuel : seulement aux deux derniers niveaux. " +
+      "Remplir les 8 champs dans l'ordre ; N'ÉCRIRE AUCUN HOOK, AUCUN BODY NI AUCUN CTA. " +
+      "Si la capture liée ne permet pas l'action CTA du niveau, remplir signalCapture. " +
+      "Aucune invention de preuve : s'appuyer sur le champ 10 de l'avatar + source ou HYPOTHÈSE ; information manquante = [À COMPLÉTER].",
+  },
   redactions: {
     prefix: 'AD',
     singular: 'Publicité',
@@ -336,6 +390,57 @@ export const ELEMENT_CONFIGS: Record<ElementStepKey, ElementConfig> = {
       '3 titres + 1 recommandé, 3 descriptions + 1 recommandée, bouton Meta par défaut "En savoir plus" cohérent avec la capture. ' +
       'Conformité Meta : parle de la situation, jamais d’une caractéristique personnelle sensible du lecteur ; rien de culpabilisant ; aucune preuve, garantie, prix, urgence ou rareté inventés ; [À COMPLÉTER] si info manquante. ' +
       'Priorité [À lancer | Réserve], statutPublicite "À valider", originePhrases, volumeJustification, recommandationLancement (1–2 pubs), aCompleter, controleFinal (10 « N. OUI|NON — <question> »).',
+  },
+  images: {
+    prefix: 'IM',
+    singular: 'Image',
+    plural: 'Images',
+    fields: [
+      { key: 'publiciteAssociee', label: '1. Publicité associée', type: 'text', placeholder: 'RE-001' },
+      { key: 'combinaisonUtilisee', label: '2. Combinaison utilisée', type: 'text', placeholder: 'H1 + B1 + C1' },
+      { key: 'numeroImage', label: '3. Numéro d’élément', type: 'text', placeholder: 'IM-001' },
+      { key: 'carteCarrousel', label: '4. Carte du carrousel (si applicable)', type: 'text', placeholder: 'Carte 1' },
+      { key: 'imagePrincipale', label: '5. Image principale', type: 'file' },
+      { key: 'direction', label: '6. Direction', type: 'select', options: ['Problème', 'Solution', 'Curiosité'] },
+      { key: 'concept', label: '7. Concept et description (9 points)', type: 'textarea' },
+      { key: 'source', label: '8. Source', type: 'select', options: ['Image de l’entreprise', 'Image adaptée', 'Image générée'] },
+      { key: 'sourceJustification', label: 'Justification du choix de la source (1 phrase)', type: 'textarea' },
+      { key: 'fichierOrigine', label: '9. Fichier d’origine (si A ou B)', type: 'file' },
+      { key: 'promptGen', label: '10. Prompt utilisé ou adaptations faites', type: 'textarea' },
+      { key: 'zoneTexte', label: '11. Zone de texte (position, couleur, contraste, body masqué)', type: 'textarea' },
+      { key: 'texteAlternatif', label: '12. Texte alternatif', type: 'textarea' },
+      { key: 'statutImage', label: '13. Statut', type: 'select', options: ['À produire', 'En cours de génération', 'À valider', 'Validé', 'À corriger', 'Erreur de génération'] },
+      { key: 'carree', label: '14. IM-001-C — Image carrée 1:1 (obligatoire)', type: 'objects', itemFields: [
+        { key: 'url', label: 'Image', type: 'text' },
+        { key: 'statut', label: 'Statut', type: 'select', options: ['À produire', 'En cours de génération', 'À valider', 'Validé', 'À corriger', 'Erreur de génération'] },
+        { key: 'nomFichier', label: 'Nom de fichier', type: 'text' },
+      ] },
+      { key: 'verticale', label: '15. IM-001-V — Image verticale 9:16 (obligatoire sauf carrousel)', type: 'objects', itemFields: [
+        { key: 'url', label: 'Image', type: 'text' },
+        { key: 'statut', label: 'Statut', type: 'select', options: ['À produire', 'En cours de génération', 'À valider', 'Validé', 'À corriger', 'Erreur de génération'] },
+        { key: 'nomFichier', label: 'Nom de fichier', type: 'text' },
+      ] },
+      { key: 'portrait', label: '16. IM-001-P — Image portrait 4:5 (facultative)', type: 'objects', itemFields: [
+        { key: 'url', label: 'Image', type: 'text' },
+        { key: 'statut', label: 'Statut', type: 'select', options: ['À produire', 'En cours de génération', 'À valider', 'Validé', 'À corriger', 'Erreur de génération'] },
+        { key: 'nomFichier', label: 'Nom de fichier', type: 'text' },
+      ] },
+      { key: 'controleQualite', label: 'Contrôle qualité (10 questions : OUI / NON)', type: 'repeatable', placeholder: '1. OUI — L’image illustre-t-elle le hook ?' },
+      { key: 'erreursGeneration', label: 'Erreurs de génération (arrêt après 2 échecs)', type: 'repeatable' },
+      { key: 'aCompleter', label: 'Éléments [À COMPLÉTER]', type: 'repeatable' },
+      { key: 'aConfirmer', label: 'Éléments [À CONFIRMER]', type: 'repeatable' },
+      { key: 'avertissement', label: 'Avertissement', type: 'text' },
+      { key: 'contexteSupplementaire', label: 'Contexte supplémentaire', type: 'textarea' },
+    ],
+    aiSpec:
+      'RÔLE : Architecte des images (directeur artistique Facebook Ads). Une image par publicité validée RE-..., liée à la combinaison active hook + body + CTA. ' +
+      'Source A Image de l’entreprise > B Image adaptée (jamais embellir résultat/chantier, changer personne, faux avant/après, toucher l’original) > C Image générée (personne fictive). Justifier en une phrase ; [DROITS À CONFIRMER] si droits non vérifiés. ' +
+      'Direction unique [Problème | Solution | Curiosité] ; une seule idée liée au hook, scène réaliste pour la zone de l’avatar. ' +
+      'L’image est TOUJOURS produite SANS texte, sans slogan et sans logo ; le hook/body/CTA et le vrai logo sont ajoutés ensuite en calques séparés. ' +
+      'Prompt : [type] + [sujet/action] + [décor] + [émotion] + [cadrage] + [lumière/couleurs] + [style] + [zone vide] + [ratio] + « sans texte, sans lettres, sans logo, sans filigrane, sans marque visible ». ' +
+      'Formats : 1:1 obligatoire (1080×1080), 9:16 obligatoire sauf carrousel (1080×1920, pas d’étirement, zones masquées 14 % haut / 35 % bas / 6 % côtés), 4:5 facultative (1080×1350). ' +
+      'Statuts [À produire | En cours de génération | À valider | Validé | À corriger | Erreur de génération], seul l’humain choisit « Validé » ; arrêt après 2 échecs. ' +
+      'Contrôle qualité 10 questions OUI/NON avant « À valider ». Aucune publication sans validation humaine.',
   },
 };
 
@@ -810,9 +915,11 @@ Contraintes de contenu : ${
       ? 'une offre par problème et segment, textes propres à chaque langue, aucune invention de prix/résultat/témoignage/capacité/condition,'
       : stepKey === 'captures'
         ? 'une architecture par offre validée, pas toujours le même type, textes naturels par langue, aucune invention de preuve/résultat/garantie/promesse,'
-        : stepKey === 'redactions'
-          ? 'au moins 2 publicités par couple avatar + offre, 2 angles réellement différents et 1 seul problème central, hook/body/CTA séparés et numérotés, longueurs strictes, texte principal P.P.S., conformité Meta, aucune invention de preuve/prix/garantie,'
-          : 'écris en français,'
+        : stepKey === 'concept'
+          ? 'au moins 2 concepts par couple avatar + offre + capture, 2 familles différentes, champs 1-8 remplis dans l ordre, aucun hook/body/CTA, preuve ancrée sur champ 10 avatar + source ou HYPOTHÈSE, respecter familles autorisées/place du service par niveau,'
+          : stepKey === 'redactions'
+            ? 'au moins 2 publicités par couple avatar + offre, 2 angles réellement différents et 1 seul problème central, hook/body/CTA séparés et numérotés, longueurs strictes, texte principal P.P.S., conformité Meta, aucune invention de preuve/prix/garantie,'
+            : 'écris en français,'
   } sois concret et spécifique au client, aucune banalité.`;
 
   if (!process.env.CLAUDE_API_KEY) {
@@ -962,6 +1069,7 @@ const WORKFLOW_AGENT_LABELS: Record<string, string> = {
   offres: 'Architecte des offres',
   captures: 'Architecte des captures',
   redactions: 'Architecte publicitaire',
+  images: 'Architecte des images',
 };
 
 /**
@@ -1048,9 +1156,9 @@ export async function syncStepContentFromElements(
     where: { requestId_stepKey: { requestId, stepKey } },
   });
 
-  // « profile », « offres », « captures » et « redactions » : le contenu inclut
-  // l'étude associée et n'est PAS uniquement dérivé des éléments (sauf surcharge).
-  const deriveContent = stepKey !== 'profile' && stepKey !== 'offres' && stepKey !== 'captures' && stepKey !== 'redactions';
+  // Ces étapes incluent l'étude associée et ne sont PAS uniquement dérivées
+  // des éléments (sauf surcharge explicite).
+  const deriveContent = !['profile', 'offres', 'captures', 'redactions', 'images'].includes(stepKey);
   let studyJson = options?.studyJson;
   let content = options?.content;
   if (content === undefined && stepKey === 'offres') {
@@ -1083,6 +1191,16 @@ export async function syncStepContentFromElements(
     } catch {
       content = step?.content || renderElementsMarkdown('redactions', elements);
     }
+  } else if (content === undefined && stepKey === 'images') {
+    try {
+      const { loadImageStudy } = await import('@/lib/image-study');
+      const { renderImagesDocument } = await import('@/lib/image-study');
+      const { state } = await loadImageStudy(requestId);
+      studyJson = JSON.stringify(state);
+      content = renderImagesDocument(state, elements);
+    } catch {
+      content = step?.content || renderElementsMarkdown('images', elements);
+    }
   } else if (content === undefined) {
     content = deriveContent ? renderElementsMarkdown(stepKey, elements) : step?.content || '';
   }
@@ -1104,5 +1222,5 @@ export async function syncStepContentFromElements(
     }
   }
 
-  return { content, invalidated };
+  return { content: content || '', invalidated };
 }

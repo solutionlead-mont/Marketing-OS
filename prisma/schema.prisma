@@ -52,6 +52,22 @@ model Request {
   offerStudy          OfferStudyState?
   captureStudy        CaptureStudyState?
   redactionStudy      RedactionStudyState?
+  imageStudy          ImageStudyState?
+}
+
+// Étape 6 « Images » : signatures des publicités validées, compteur IM-xxx
+// (jamais réutilisé après suppression) et avertissement « Publicité modifiée ».
+model ImageStudyState {
+  id             String   @id @default(cuid())
+  requestId      String   @unique
+  request        Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  inputSignature String   @default("")
+  adSignatures   String   @default("{}") // JSON { "RE-001": "<signature hook actif + textes>" }
+  counter        Int      @default(0)    // dernier numéro IM-xxx attribué
+  controleJson   String   @default("{}") // JSON { "1": "OUI" | "NON" } — contrôle qualité 10 questions
+  settingsJson   String   @default("{}") // dimensions / zones de texte modifiables
+  warning        String?
+  updatedAt      DateTime @updatedAt
 }
 
 // Étape 5 « Rédactions » : couverture avatar + offre + capture, contrôle final

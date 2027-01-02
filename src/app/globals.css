@@ -209,3 +209,32 @@ textarea.input-modern {
   color: #475569;
   border-radius: 0 0.5rem 0.5rem 0;
 }
+
+/* Tableaux et blocs de texte des documents générés */
+.content-prose .table-scroll { overflow-x: auto; margin: 0.8rem 0; }
+.content-prose table { width: 100%; border-collapse: collapse; font-size: 0.85rem; line-height: 1.5; background: #ffffff; }
+.content-prose th, .content-prose td { border: 1px solid #e2e8f0; padding: 0.45rem 0.65rem; text-align: left; vertical-align: top; }
+.content-prose th { background: #f1f5f9; color: #0f172a; font-weight: 600; }
+.content-prose pre { white-space: pre-wrap; margin: 0.8rem 0; padding: 0.75rem 1rem; border: 1px solid #e2e8f0; border-radius: 0.5rem; background: #ffffff; font-family: inherit; font-size: 0.9rem; line-height: 1.6; }
+
+/* Tableaux adaptables : selon la largeur du bloc (pas de l'écran), chaque ligne devient une fiche « libellé : valeur ».
+   Les tableaux de plus de 6 colonnes (.table-cards-wide) basculent plus tôt. Chaque <td> porte son libellé dans data-label. */
+.table-cards { container-type: inline-size; }
+@container (max-width: 559px) {
+  .table-cards table, .table-cards tbody, .table-cards tr { display: block; }
+  .table-cards table { border: none; background: transparent; }
+  .table-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-cards tr { padding: 0.5rem 0.75rem; border: none; border-bottom: 1px solid #cbd5e1; }
+  .table-cards tr:last-child { border-bottom: none; }
+  .table-cards td { display: grid; grid-template-columns: minmax(5.5rem, 28%) minmax(0, 1fr); gap: 0.6rem; padding: 0.3rem 0; border: none; text-align: left; overflow-wrap: anywhere; }
+  .table-cards td::before { content: attr(data-label); color: #64748b; font-family: var(--font-geist-sans), "Segoe UI", Arial, sans-serif; font-size: 0.72rem; font-weight: 600; line-height: 1.5; overflow-wrap: break-word; }
+}
+@container (max-width: 899px) {
+  .table-cards-wide table, .table-cards-wide tbody, .table-cards-wide tr { display: block; }
+  .table-cards-wide table { border: none; background: transparent; }
+  .table-cards-wide thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-cards-wide tr { padding: 0.5rem 0.75rem; border: none; border-bottom: 1px solid #cbd5e1; }
+  .table-cards-wide tr:last-child { border-bottom: none; }
+  .table-cards-wide td { display: grid; grid-template-columns: minmax(5.5rem, 28%) minmax(0, 1fr); gap: 0.6rem; padding: 0.3rem 0; border: none; text-align: left; overflow-wrap: anywhere; }
+  .table-cards-wide td::before { content: attr(data-label); color: #64748b; font-family: var(--font-geist-sans), "Segoe UI", Arial, sans-serif; font-size: 0.72rem; font-weight: 600; line-height: 1.5; overflow-wrap: break-word; }
+}
